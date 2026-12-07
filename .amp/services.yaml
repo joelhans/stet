@@ -1,0 +1,7 @@
+services:
+  app:
+    command: pnpm exec vite --host 0.0.0.0 --port "$PORT" --strictPort
+    cwd: apps/app
+    portal:
+      title: Stet (browser build)
+      description: The browser dev build. CLI providers are unavailable here.

@@ -1,0 +1,129 @@
+@import 'tailwindcss';
+
+/*
+ * The same paper, ink and mauve as the app (apps/app/src/app.css), so the
+ * site and the product read as one thing. Keep the two in step until they
+ * share a tokens file.
+ */
+@theme static {
+  --color-bg: oklch(0.982 0.005 250);
+  --color-fg: #1f1d1a;
+  --color-muted: #6b665e;
+  --color-line: oklch(0.905 0.01 250);
+  --color-line-strong: oklch(0.79 0.013 250);
+  --color-panel: #ffffff;
+  --color-wash: oklch(0.955 0.008 250);
+  --color-bubble: oklch(0.925 0.006 250);
+  --color-ink: #161412;
+
+  --color-accent: oklch(0.5 0.11 335);
+  --color-accent-soft: oklch(from var(--color-accent) 0.95 0.025 h);
+  --color-accent-deep: oklch(from var(--color-accent) 0.38 0.1 h);
+  --color-done: oklch(0.6 0.1 170);
+  --color-done-soft: oklch(from var(--color-done) 0.95 0.03 h);
+  --color-caution: #b45309;
+
+  --font-sans: 'Manrope', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-prose: 'iA Writer Duo', 'SF Mono', Menlo, Consolas, monospace;
+}
+
+/*
+ * The app's dark theme (apps/app/src/app.css, data-theme='dark'), following
+ * the visitor's system. Ink turns pale, so the ink band and the primary
+ * buttons invert with it instead of losing their text.
+ */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --color-bg: oklch(0.2 0.008 250);
+    --color-fg: oklch(0.92 0.006 250);
+    --color-muted: oklch(0.7 0.012 250);
+    --color-line: oklch(0.31 0.01 250);
+    --color-line-strong: oklch(0.42 0.012 250);
+    --color-panel: oklch(0.235 0.008 250);
+    --color-wash: oklch(0.27 0.01 250);
+    --color-bubble: oklch(0.3 0.008 250);
+    --color-ink: oklch(0.95 0.005 250);
+    --color-accent: oklch(0.6 0.12 335);
+    --color-accent-soft: oklch(from var(--color-accent) 0.3 0.05 h);
+    --color-accent-deep: oklch(from var(--color-accent) 0.86 0.07 h);
+    --color-done: oklch(0.62 0.1 170);
+    --color-done-soft: oklch(from var(--color-done) 0.3 0.04 h);
+    --color-caution: #e0a15a;
+  }
+}
+
+@font-face {
+  font-family: 'Manrope';
+  src: url('/fonts/Manrope.ttf') format('truetype');
+  font-weight: 200 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'iA Writer Duo';
+  src: url('/fonts/iAWriterDuoV.ttf') format('truetype');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@layer base {
+  html {
+    color: var(--color-fg);
+    background: var(--color-bg);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+}
+
+@layer components {
+  /* Paper grain over a section, after the textured references. */
+  .grain {
+    position: relative;
+    isolation: isolate;
+  }
+  .grain::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: 0.35;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.12 0 0 0 0 0.11 0 0 0 0 0.1 0 0 0 .18 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+  /* The critic's dotted underline on quoted words. */
+  .quoted {
+    text-decoration: underline dotted var(--color-accent);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 4px;
+  }
+  .stet-dots-reading > span {
+    animation: stet-dot 1.1s ease-in-out infinite;
+  }
+  @keyframes stet-dot {
+    0%,
+    100% {
+      opacity: 0.25;
+      transform: translateY(0);
+    }
+    35% {
+      opacity: 1;
+      transform: translateY(-1px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .stet-dots-reading > span {
+      animation: none;
+    }
+  }
+}
+

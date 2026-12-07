@@ -1,0 +1,1973 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { EditorView } from '@codemirror/view'
+import type { StateEffect } from '@codemirror/state'
+import { openSearchPanel } from '@codemirror/search'
+import { Columns2, GitPullRequest, Settings as SettingsIcon } from 'lucide-react'
+import {
+  composeCritics,
+  emptyBrief,
+  heuristicCritic,
+  isClosed,
+  proseOf,
+  lengthGoal,
+  lengthTarget,
+  type Brief,
+  type Critic,
+  type Depth,
+  type Note,
+  type Point,
+  anchorSpots,
+  pointsFromLetter,
+  findQuote,
+  withLetter,
+} from '@stet/core'
+import {
+  aiCritic,
+  createClaudeCliClient,
+  createCodexCliClient,
+  createResponsesClient,
+  clonePath,
+  hasResearchSources,
+  nextDiscussionTurn,
+  pointTurn,
+  rescore,
+  splitFeedback,
+  compareDrafts,
+  type Yardstick,
+  type Rewrite,
+  type PointWhy,
+  providerPreset,
+  research,
+  syncRepo,
+  reviewBrief,
+  revisitNotes,
+  type BriefQuestion,
+  type DiscussionMessage,
+  type ModelClient,
+} from '@stet/ai'
+import { Editor } from './lib/Editor.js'
+import { ReaderPill } from './lib/ReaderPill.js'
+import { type AskAbout, ShapeCard } from './lib/ShapeCard.js'
+import { NoteMargin, type LineBubble } from './lib/NoteBubble.js'
+import { CARD_DEFAULT, loadCardWidth, loadDraftWidth, loadMarginOpen, saveCardWidth, saveDraftWidth, saveMarginOpen } from './lib/marginStore.js'
+import type { NoteContext } from './lib/NoteCard.js'
+import { SettingsPage } from './lib/SettingsPage.js'
+import { startCritiqueLoop, type CritiqueLoop, type CritiqueStatus } from './lib/critique.js'
+import { draftFontFamily, lineWidthCh, loadKey, loadSettings, readGuide, saveKey, saveSettings, type Settings } from './lib/settings.js'
+import { applyTheme } from './lib/theme.js'
+import { loadBrief, saveBrief } from './lib/briefStore.js'
+import { draftsOf, MOVED_WORDS, startDraft as setDraftAside, wordCount, wordsChanged, type Draft } from './lib/drafts.js'
+import { preambleEnd } from './editor/preamble.js'
+import { DraftPane } from './lib/DraftPane.js'
+import { briefKey, currentPoint, DEFAULT_DEPTH, fileKey, loadSession, newPass, passTarget, pieceKey, readKey, reanchor, saveSession, type BriefReview, type ShapePass } from './lib/sessionStore.js'
+import { fileNameOf, forgetRecent, loadRecent, rememberRecent, shortDir, type RecentFile } from './lib/recentStore.js'
+import { commitFile, fetchFile, type PrFile, type PullRequest } from './lib/github.js'
+import { loadPrFile, savePrFile, workingCopyPath } from './lib/prStore.js'
+import { CommitDialog, OpenPrDialog } from './lib/PullRequestDialogs.js'
+import { Wordmark } from './lib/Wordmark.js'
+import {
+  isEdited,
+  notesByLine,
+  notesField,
+  setNotes,
+  setNotesDepth,
+  setNotesPass,
+  setNoteStatus,
+  setSelectedNote,
+  shownNotes,
+  type NotesState,
+} from './editor/notes.js'
+import { hereOf, setHere, setReading as setReadingRanges } from './editor/reading.js'
+import { replaceDoc } from './editor/reload.js'
+import { platform, type MenuActions } from './platform/index.js'
+
+// The offline critic answers fast; a paid model waits for a real pause.
+const IDLE_MS_OFFLINE = 1500
+const IDLE_MS_AI = 4000
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+/** The earlier draft's pane is never narrower than this. */
+const PANE_MIN = 320
+/** What the working draft itself needs: 56ch and its padding. */
+const DRAFT_MIN = 590
+/** The Shape card's width, as the writer drags it, within these. */
+const CARD_MIN = 340
+const CARD_MAX = 760
+/** Room the card's strip takes past the card: its margin on the right and a gap before the draft. */
+const CARD_GAP = 40
+/** The line between the drafts. */
+const DIVIDER = 6
+
+export function App() {
+  const view = useRef<EditorView | null>(null)
+  const loop = useRef<CritiqueLoop | null>(null)
+
+  const [fileName, setFileName] = useState('untitled.md')
+  const fileHandle = useRef<unknown>(null)
+  /** The open file's path on desktop; null in the browser build or for an unsaved document. */
+  const [filePath, setFilePath] = useState<string | null>(null)
+  /** What this file's brief and session are stored under. */
+  const file = fileKey(filePath, fileName)
+  const [recent, setRecent] = useState<RecentFile[]>([])
+  const [dirty, setDirty] = useState(false)
+  /** What the open file held when it was last read or written here; a different text on disk is another tool's work. */
+  const diskText = useRef<string | null>(null)
+  /** Text on disk that differs from unsaved edits here, until the writer picks one. */
+  const [onDisk, setOnDisk] = useState<string | null>(null)
+  const [initialDoc, setInitialDoc] = useState('')
+  /** What the open file was pulled from, when it is the working copy of a file in a pull request. */
+  const [prFile, setPrFile] = useState<PrFile | null>(null)
+  /** The working copy differs from what the PR's branch had when it was pulled or last committed. */
+  const [uncommitted, setUncommitted] = useState(false)
+  /** A newer version on the PR's branch than the working copy started from, while the writer has edits of their own. */
+  const [prNewer, setPrNewer] = useState<{ text: string; sha: string } | null>(null)
+  const [showOpenPr, setShowOpenPr] = useState(false)
+  const [showCommit, setShowCommit] = useState(false)
+  const [editorKey, setEditorKey] = useState(0)
+
+  const [notesState, setNotesState] = useState<NotesState>({ notes: [], selectedId: null, depth: DEFAULT_DEPTH, pass: null, lost: {} })
+  /** How closely the reader is looking at the open file. Notes deeper than this wait out of sight. */
+  const [depth, setDepth] = useState<Depth>(DEFAULT_DEPTH)
+  /** Every Shape pass for the open file (focus, letter), and the one on screen. */
+  const [passes, setPasses] = useState<ShapePass[]>(() => [newPass()])
+  const [activePass, setActivePass] = useState(() => passes[0]!.id)
+  /** Which steps the model has read, and against which brief (`Session.read`). */
+  const [read, setRead] = useState<Record<string, string>>({})
+  /** The file's earlier drafts, the working draft's number and what it answers, and the pane that shows an earlier one beside it. */
+  const [drafting, setDrafting] = useState(() => draftsOf({}))
+  /** Which earlier draft the pane shows; null for the last one. */
+  const [paneDraft, setPaneDraft] = useState<number | null>(null)
+  /** A passage of an earlier draft the writer picked to ask Stet about; it waits over the piece conversation's box. */
+  const [askAbout, setAskAbout] = useState<AskAbout | null>(null)
+  /** Where the pane opens the first time after a draft is set aside: where the writer was in it. */
+  const paneStart = useRef<number | null>(null)
+  /** The working draft has moved on from the last one, far enough to compare them. Once true it stays, for this draft. */
+  const [moved, setMoved] = useState(false)
+  const movedRef = useRef(false)
+  function checkMoved() {
+    const last = latest.current.drafting.drafts.at(-1)
+    const text = view.current?.state.doc.toString() ?? ''
+    // A blank draft differs from the last one at once; it has moved on only once it has prose of its own.
+    const now = !!last && !!view.current && wordsChanged(last.text, text) > MOVED_WORDS && wordCount(proseOf(text)) > MOVED_WORDS
+    if (now !== movedRef.current) {
+      movedRef.current = now
+      setMoved(now)
+    }
+  }
+  /** Stet reading the working draft against the last one; what went wrong when it failed. */
+  const [comparing, setComparing] = useState(false)
+  const [compareError, setCompareError] = useState<string | null>(null)
+  /** The earlier draft's passage the point on screen recalls, marked "was" in the pane. */
+  const [paneWas, setPaneWas] = useState<string | null>(null)
+  /** Too narrow for both drafts: the pane is a tab at the left edge, and overlays the working draft while it is in use. */
+  const [mainWidth, setMainWidth] = useState(0)
+  const [paneOver, setPaneOver] = useState(false)
+  const [status, setStatus] = useState<CritiqueStatus>('idle')
+  const [statusError, setStatusError] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  /** Every note as a bubble in the margin (true), or only the one whose pin was clicked. */
+  const [marginOpen, setMarginOpen] = useState(false)
+  /** Bumped when editor lines move on screen, so the open pin card can follow its line. */
+  const [layoutTick, setLayoutTick] = useState(0)
+
+  /** Conversations with the reader, keyed by note id or pieceKey(pass). In memory for the open file. */
+  const [discussions, setDiscussions] = useState<Record<string, DiscussionMessage[]>>({})
+  const [discussBusy, setDiscussBusy] = useState<string | null>(null)
+  /** Notes the reader is looking at again because their text changed. */
+  const [revisiting, setRevisiting] = useState<Set<string>>(new Set())
+  const [discussErrors, setDiscussErrors] = useState<Record<string, string>>({})
+  const discussAbort = useRef<AbortController | null>(null)
+  /** The thread a lookup is running in. Its own abort, so a reply elsewhere does not cancel a slow lookup. */
+  const [researchKey, setResearchKey] = useState<string | null>(null)
+  const researchAbort = useRef<AbortController | null>(null)
+  /** The same thread, for the async turns that decide whether a lookup can run now. */
+  const lookingUp = useRef<string | null>(null)
+  /** Notes saved for the open file, applied when its editor mounts. */
+  const savedNotes = useRef<Note[] | null>(null)
+  /** False while a file is being swapped in, so the old file's notes are not written under the new name. */
+  const sessionLoaded = useRef(false)
+  const sessionSave = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const [settings, setSettings] = useState<Settings | null>(null)
+  const [apiKey, setApiKey] = useState('')
+  const [showSettings, setShowSettings] = useState(false)
+  /** Program of the chosen CLI provider when it is not on PATH; the app then runs offline instead of failing every critique. */
+  const [missingProgram, setMissingProgram] = useState<string | null>(null)
+
+  const [brief, setBrief] = useState<Brief>(emptyBrief())
+  /** The brief letter is open above the pill. */
+  /** The Shape card is out (it shows only at Shape), and which face it shows: the letter, or the point the pass is on. */
+  const [cardOpen, setCardOpen] = useState(true)
+  const [cardFace, setCardFace] = useState<'letter' | 'point'>('letter')
+  /** The reader's questions about the brief, kept per file; and whether it is reading the brief now. */
+  const [briefReview, setBriefReview] = useState<BriefReview>({ reviewed: '', questions: [] })
+  const [reviewingBrief, setReviewingBrief] = useState(false)
+  const briefAbort = useRef<AbortController | null>(null)
+
+  const hasBrief = brief.purpose.trim() !== '' || brief.audience.trim() !== ''
+
+  /** A client exists only when a provider is fully configured. Everything AI hangs off this. */
+  const client = useMemo<ModelClient | null>(() => {
+    if (!settings) return null
+    const model = settings.model ? { model: settings.model } : {}
+    switch (settings.provider) {
+      case 'claude-cli':
+        return platform.commands && !missingProgram ? createClaudeCliClient(platform.commands, model) : null
+      case 'codex-cli':
+        return platform.commands && !missingProgram ? createCodexCliClient(platform.commands, model) : null
+      default:
+        if (!settings.model || !settings.baseURL) return null
+        if (!apiKey && settings.provider !== 'custom') return null
+        return createResponsesClient({ baseURL: settings.baseURL, apiKey: apiKey || 'none', model: settings.model }, platform.fetch)
+    }
+  }, [settings, apiKey, missingProgram])
+  /** The model critic, kept across runs so it remembers the sections it has read. */
+  const modelCritic = useMemo<Critic | null>(() => (client ? composeCritics([heuristicCritic, aiCritic(client)]) : null), [client])
+  /**
+   * The writer said to read this file without a brief. Until then, or until
+   * a brief exists, only the offline checks run: a paid read against no
+   * brief is mostly thrown away once the brief is written.
+   */
+  const [readWithoutBrief, setReadWithoutBrief] = useState(false)
+  const readAnyway = useRef(false)
+  const waitingForBrief = modelCritic !== null && !hasBrief && !readWithoutBrief
+  const critic: Critic = modelCritic && (hasBrief || readWithoutBrief) ? modelCritic : heuristicCritic
+  const criticLabel = (() => {
+    if (missingProgram) return `${missingProgram} not installed · offline checks only`
+    if (!client) return 'offline checks only'
+    const p = providerPreset(settings!.provider)
+    return settings!.model ? `${p.label} · ${settings!.model}` : p.label
+  })()
+
+  // The critique loop and async conversation turns read through this ref so they
+  // always see the current render's values, never a stale closure.
+  const notes = notesState.notes
+  const latest = useRef({ critic, modelCritic, brief, hasBrief, client, fileName, file, settings, discussions, notes, dirty, depth, passes, activePass, briefReview, prFile, read, drafting })
+  latest.current = { critic, modelCritic, brief, hasBrief, client, fileName, file, settings, discussions, notes, dirty, depth, passes, activePass, briefReview, prFile, read, drafting }
+
+  async function checkProgram(s: Settings): Promise<void> {
+    const program = providerPreset(s.provider).program
+    if (!program || !platform.commands) {
+      setMissingProgram(null)
+      return
+    }
+    setMissingProgram((await platform.commands.detect(program)) === null ? program : null)
+  }
+
+  // The draft's font: the editor and the quotes in notes read --font-prose, the editor its size and column from --draft-size and --draft-width.
+  const draftFont = settings?.draftFont
+  useEffect(() => {
+    if (!draftFont) return
+    const root = document.documentElement.style
+    root.setProperty('--font-prose', draftFontFamily(draftFont))
+    root.setProperty('--draft-size', `${draftFont.size}px`)
+    root.setProperty('--draft-width', `${lineWidthCh(draftFont.width)}ch`)
+  }, [draftFont])
+  const theme = settings?.theme
+  useEffect(() => {
+    if (theme) applyTheme(theme)
+  }, [theme])
+
+  const [booted, setBooted] = useState(false)
+  useEffect(() => {
+    void (async () => {
+      const s = await loadSettings()
+      setSettings(s)
+      setApiKey((await loadKey(s.provider)) ?? '')
+      await checkProgram(s)
+      const recents = await loadRecent()
+      setRecent(recents)
+      setMarginOpen(await loadMarginOpen())
+      setCardChosen(await loadCardWidth())
+      setDraftChosen(await loadDraftWidth())
+      if (!(recents[0] && (await openPath(recents[0].path)))) setBrief((await loadBrief(latest.current.file)) ?? emptyBrief())
+      setBooted(true)
+    })()
+    return () => {
+      loop.current?.stop()
+      discussAbort.current?.abort()
+      for (const controller of opening.current.values()) controller.abort()
+      researchAbort.current?.abort()
+    }
+  }, [])
+
+
+  /**
+   * Another tool wrote the open file (an agent, an editor, git). With nothing
+   * unsaved here the editor just follows the disk; otherwise the writer is
+   * asked which version to keep. A file read back as what was last saved or
+   * loaded here is not a change.
+   */
+  async function checkDisk(path: string) {
+    const v = view.current
+    if (!v || !platform.files || latest.current.file !== path) return
+    let text: string
+    try {
+      if (!(await platform.files.exists(path))) return
+      text = await platform.files.read(path)
+    } catch (e) {
+      console.error(e)
+      return
+    }
+    if (text === diskText.current || latest.current.file !== path) return
+    diskText.current = text
+    if (text === v.state.doc.toString()) {
+      setOnDisk(null)
+    } else if (latest.current.dirty) {
+      setOnDisk(text)
+    } else {
+      replaceDoc(v, text)
+      setOnDisk(null)
+      syncUncommitted()
+      loop.current?.touch()
+    }
+  }
+  useEffect(() => {
+    if (!filePath || !platform.watchFile) return
+    const path = filePath
+    let stop: (() => void) | null = null
+    let stopped = false
+    void platform
+      .watchFile(path, () => void checkDisk(path))
+      .then((unwatch) => (stopped ? unwatch() : (stop = unwatch)))
+      .catch((e) => console.error('watch failed', e))
+    // A missed event (sleep, a watcher that failed) is caught up on when the window comes back,
+    // and so is a push to the PR's branch made somewhere else.
+    const onFocus = () => {
+      void checkDisk(path)
+      const pr = latest.current.prFile
+      if (pr) void checkPr(path, pr)
+    }
+    window.addEventListener('focus', onFocus)
+    return () => {
+      stopped = true
+      stop?.()
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [filePath])
+
+  /** Take the version on disk over the unsaved edits here. */
+  function reloadFromDisk() {
+    const v = view.current
+    if (!v || onDisk === null) return
+    replaceDoc(v, onDisk)
+    setDirty(false)
+    setOnDisk(null)
+    syncUncommitted()
+    loop.current?.touch()
+  }
+
+  function syncUncommitted() {
+    const pr = latest.current.prFile
+    setUncommitted(pr !== null && view.current?.state.doc.toString() !== pr.base)
+  }
+
+  /** Pull a file from a pull request into its working copy and open it. */
+  async function openPr(pr: PullRequest, path: string) {
+    const files = platform.files!
+    const local = await workingCopyPath({ ...pr, path })
+    // Already open: nothing to pull over it, only the branch to check.
+    if (local === latest.current.file && latest.current.prFile) {
+      setShowOpenPr(false)
+      void checkPr(local, latest.current.prFile)
+      return
+    }
+    const saved = await loadPrFile(local)
+    // A working copy with edits not yet committed is the writer's; it opens as it is, and the check below offers the branch's version.
+    const hasWork = saved !== null && (await files.exists(local)) && (await files.read(local)) !== saved.base
+    if (!hasWork) {
+      const remote = await fetchFile(platform.commands!, { ...pr, path })
+      await files.mkdir(local.slice(0, local.length - fileNameOf(local).length))
+      await files.write(local, remote.text)
+      const { url, number, title, owner, repo, branch } = pr
+      await savePrFile(local, { url, number, title, owner, repo, branch, path, sha: remote.sha, base: remote.text })
+    }
+    if (!(await openPath(local))) throw new Error(`Could not open the working copy at ${local}.`)
+    setShowOpenPr(false)
+  }
+
+  /**
+   * Has the PR's branch moved on since the working copy was pulled? Without
+   * edits here the working copy just takes the branch's version; with them,
+   * the writer picks.
+   */
+  async function checkPr(path: string, pr: PrFile) {
+    let remote: { text: string; sha: string }
+    try {
+      remote = await fetchFile(platform.commands!, pr)
+    } catch (e) {
+      console.error(e)
+      return
+    }
+    const v = view.current
+    // A commit made here while this looked is not someone else's change.
+    const now = latest.current.prFile
+    if (!v || !now || latest.current.file !== path || remote.sha === now.sha) return
+    if (!latest.current.dirty && v.state.doc.toString() === now.base) await takeBranchVersion(remote)
+    else setPrNewer(remote)
+  }
+
+  /** Replace the working copy with the branch's version, dropping edits here. */
+  async function takeBranchVersion(remote: { text: string; sha: string }) {
+    const v = view.current
+    const pr = latest.current.prFile
+    const path = latest.current.file
+    if (!v || !pr) return
+    replaceDoc(v, remote.text)
+    diskText.current = remote.text
+    await platform.files!.write(path, remote.text)
+    const next = { ...pr, sha: remote.sha, base: remote.text }
+    await savePrFile(path, next)
+    setPrFile(next)
+    latest.current.prFile = next
+    setDirty(false)
+    setUncommitted(false)
+    setPrNewer(null)
+    loop.current?.touch()
+  }
+
+  /** Keep the edits here; the next commit replaces the branch's newer version. */
+  async function keepMine() {
+    const pr = latest.current.prFile
+    if (!pr || !prNewer) return
+    const next = { ...pr, sha: prNewer.sha, base: prNewer.text }
+    await savePrFile(latest.current.file, next)
+    setPrFile(next)
+    latest.current.prFile = next
+    setPrNewer(null)
+    syncUncommitted()
+  }
+
+  /** Save, then commit the working copy to the PR's branch. Resolves to the commit's page. */
+  async function commitPr(message: string): Promise<string> {
+    const v = view.current
+    const pr = latest.current.prFile
+    const path = latest.current.file
+    if (!v || !pr) throw new Error('No pull request file is open.')
+    await save()
+    const text = v.state.doc.toString()
+    const remote = await fetchFile(platform.commands!, pr)
+    if (remote.sha !== pr.sha) {
+      setPrNewer(remote)
+      throw new Error(`${pr.path} changed on ${pr.branch} since you pulled it. Take theirs or keep yours in the bar above the draft, then commit again.`)
+    }
+    const done = await commitFile(platform.commands!, pr, text, message)
+    const next = { ...pr, sha: done.sha, base: text }
+    await savePrFile(path, next)
+    setPrFile(next)
+    latest.current.prFile = next
+    syncUncommitted()
+    return done.commitUrl
+  }
+
+  // First critique once settings are in; the loop exists as soon as the editor mounted.
+  useEffect(() => {
+    if (booted) void loop.current?.runNow()
+  }, [booted])
+
+  const onReady = useCallback((v: EditorView) => {
+    view.current = v
+    setEditorView(v)
+    loop.current?.stop()
+    loop.current = startCritiqueLoop({
+      view: v,
+      // A step (each Shape pass, and Line) is read by the model once per brief. After that a pause
+      // brings only the offline checks and the revisits; new concerns wait for Read again or a new pass.
+      critic: (asked) => {
+        const l = latest.current
+        // A first pass the writer has not yet said anything about waits for them to.
+        // A person's pass is their feedback, not a read: the model never reads for it. Nor for a first pass not yet asked.
+        const on = l.passes.find((p) => p.id === l.activePass)
+        if (l.depth === 'shape' && (on?.unasked || on?.source || on?.compare)) return heuristicCritic
+        const c = readAnyway.current && l.modelCritic ? l.modelCritic : l.critic
+        if (asked || c !== l.modelCritic) return c
+        return l.read[readKey(l.depth, l.activePass)] === briefKey(l.brief) ? heuristicCritic : c
+      },
+      onRead: (c, d, pass) => {
+        if (c !== latest.current.modelCritic) return
+        const next = { ...latest.current.read, [readKey(d, pass)]: briefKey(latest.current.brief) }
+        latest.current.read = next
+        setRead(next)
+      },
+      brief: () => (latest.current.hasBrief ? latest.current.brief : null),
+      depth: () => latest.current.depth,
+      pass: () => latest.current.activePass,
+      focus: () => latest.current.passes.find((p) => p.id === latest.current.activePass)?.focus ?? '',
+      target: () => {
+        const on = latest.current.passes.find((p) => p.id === latest.current.activePass)
+        return on && passTarget(on)
+      },
+      guide: () => readGuide(latest.current.settings?.guide ?? null),
+      idleMs: () => (latest.current.client ? IDLE_MS_AI : IDLE_MS_OFFLINE),
+      replies: (n) => latest.current.discussions[n.id] ?? [],
+      onStatus: (s, err) => {
+        setStatus(s)
+        setStatusError(err ? errorText(err) : null)
+        if (err) console.error(err)
+      },
+      // Every pass's points, so a new letter does not raise one again.
+      points: () => latest.current.passes.flatMap((p) => p.points.map(({ text, status }) => ({ text, status }))),
+      // The letter's points join the pass in its order, their passages found in the draft as it is now.
+      onImpression: (i, pass) => {
+        if (pass === latest.current.activePass) setCardFace('letter')
+        setPasses((all) =>
+          all.map((p) => (p.id === pass ? { ...p, impression: i, label: p.label ?? i.label, points: anchorSpots(v.state.doc.toString(), withLetter(p.points, i.points)) } : p)),
+        )
+      },
+      onReading: (r) => v.dispatch({ effects: setReadingRanges.of(r.filter((x) => !x.whole)) }),
+      // Only while the model is the one reading: without a brief (and without "Read without a brief") the offline checks run alone.
+      revisit: (doc, notes, signal) => {
+        const c = latest.current.client
+        if (!c || !(latest.current.hasBrief || readAnyway.current)) return Promise.resolve([])
+        return revisitNotes(c, { doc, notes, brief: latest.current.hasBrief ? latest.current.brief : null, signal })
+      },
+      onRevisiting: (ids) => setRevisiting(new Set(ids)),
+      onVerdict: (note, verdict) =>
+        setDiscussions((d) => ({
+          ...d,
+          [note.id]: [...(d[note.id] ?? []), { role: 'reader', text: verdict.reply, ...(note.status === 'resolved' && verdict.resolved ? { resolved: true } : {}) }],
+        })),
+    })
+    // Notes saved for this file show before the critic has read it again. They
+    // stay in the ref: a remount of the same file (StrictMode in dev) starts
+    // from them too, and show() replaces them for the next file.
+    // The view is also told how to draw them here, not only by the effects
+    // below: a StrictMode remount in dev creates a second view those effects
+    // never see.
+    const effects: StateEffect<unknown>[] = [setNotesDepth.of(latest.current.depth), setNotesPass.of(latest.current.activePass)]
+    if (savedNotes.current) effects.push(setNotes.of(savedNotes.current))
+    v.dispatch({ effects })
+    sessionLoaded.current = true
+    movedRef.current = false
+    checkMoved()
+    if (latest.current.settings) void loop.current.runNow()
+  }, [])
+
+  // Notes, dismissals and conversations are written a moment after they change,
+  // so a critic run or a reply survives closing the app.
+  useEffect(() => {
+    // An unsaved document has no file to keep notes for.
+    if (!sessionLoaded.current || fileHandle.current === null) return
+    if (sessionSave.current) clearTimeout(sessionSave.current)
+    sessionSave.current = setTimeout(() => {
+      sessionSave.current = null
+      void saveSession(file, { notes: notesState.notes, discussions, depth, passes, activePass, briefReview, read, ...drafting })
+    }, 500)
+  }, [notesState.notes, discussions, depth, passes, activePass, briefReview, read, drafting, file])
+
+  /** Write a pending session now, before another file replaces it. */
+  function flushSession() {
+    if (!sessionSave.current) return
+    clearTimeout(sessionSave.current)
+    sessionSave.current = null
+    const { file: key, notes, discussions: talks, depth: d, passes: all, activePass: on, briefReview: review, read: done, drafting: kept } = latest.current
+    void saveSession(key, { notes, discussions: talks, depth: d, passes: all, activePass: on, briefReview: review, read: done, ...kept })
+  }
+
+  // The view follows the step, the Shape pass, and the selected note.
+  useEffect(() => {
+    const v = view.current
+    if (v && v.state.field(notesField).depth !== depth) v.dispatch({ effects: setNotesDepth.of(depth) })
+  }, [depth, editorKey])
+  useEffect(() => {
+    const v = view.current
+    if (v && v.state.field(notesField).pass !== activePass) v.dispatch({ effects: setNotesPass.of(activePass) })
+  }, [activePass, editorKey])
+
+  /** Put an earlier Shape pass on screen: its notes, its letter, its conversation. The next read uses its focus. */
+  function selectPass(id: string) {
+    setActivePass(id)
+    latest.current.activePass = id
+    setSelectedId(null)
+    setCardFace('letter')
+  }
+
+  /** Where a point's passage is in the draft now: the spot in hand, or the next one whose words are still there. */
+  function spotOf(point: Point | undefined): { from: number; to: number } | null {
+    const v = view.current
+    if (!v || !point) return null
+    const doc = v.state.doc.toString()
+    const from = point.at ?? 0
+    for (const s of [...point.spots.slice(from), ...point.spots.slice(0, from)]) {
+      const at = findQuote(doc, s.quote, s.anchor?.from ?? 0)
+      if (at) return at
+    }
+    return null
+  }
+
+  /** Change one point of the pass on screen, at once in `latest` too, so a model call that follows reads it. */
+  function updatePoint(id: string, change: (point: Point) => Point) {
+    const pass = latest.current.activePass
+    const all = latest.current.passes.map((p) => (p.id === pass ? { ...p, points: p.points.map((x) => (x.id === id ? change(x) : x)) } : p))
+    setPasses(all)
+    latest.current.passes = all
+  }
+  const pointById = (id: string) => latest.current.passes.find((p) => p.id === latest.current.activePass)?.points.find((x) => x.id === id)
+
+  /** The words now at the marked passage, which become the spot's quote, so the writer's edits travel with it. */
+  const hereText = () => {
+    const v = view.current
+    const at = v && hereOf(v.state)
+    return v && at ? v.state.sliceDoc(at.from, at.to) : null
+  }
+  function keepHere(id: string) {
+    const text = hereText()
+    if (text?.trim()) updatePoint(id, (x) => (x.spots.length ? { ...x, spots: x.spots.map((s, i) => (i === (x.at ?? 0) ? { ...s, quote: text } : s)) } : x))
+  }
+  /** What the marked passage said when Stet last read it; a pause reads it again only once it says something else. */
+  const checkedText = useRef<string | null>(null)
+  /** The draft when Stet last read the point, so Stet may quote back what a change has since cut. */
+  const checkedDoc = useRef('')
+  function markChecked() {
+    checkedText.current = hereText()
+    checkedDoc.current = proseOf(view.current?.state.doc.toString() ?? '')
+  }
+
+  /** What holds the score becomes the pass's next point, about the piece as a whole, and the card turns to it. */
+  function addPoint(text: string) {
+    const id = Math.random().toString(36).slice(2, 10)
+    const pass = latest.current.activePass
+    const all = latest.current.passes.map((p) => (p.id === pass ? { ...p, points: [...p.points, { id, text, status: 'open' as const, spots: [] }] } : p))
+    setPasses(all)
+    latest.current.passes = all
+    openPoint(id)
+  }
+
+  /** Turn the card to a point of the pass on screen and bring its passage into view. Stet opens a point nothing has been said about yet. */
+  function openPoint(id: string) {
+    const previous = latest.current.passes.find((p) => p.id === latest.current.activePass)?.current
+    if (previous && previous !== id) keepHere(previous)
+    const pass = latest.current.activePass
+    const all = latest.current.passes.map((p) => (p.id === pass ? { ...p, current: id } : p))
+    setPasses(all)
+    latest.current.passes = all
+    setCardFace('point')
+    markHere(id, true)
+    const was = pointById(id)?.was?.[0] ?? null
+    setPaneWas(was)
+    if (was && !latest.current.drafting.pane.open) setDrafting((d) => ({ ...d, pane: { ...d.pane, open: true } }))
+    if (pointById(id)?.status === 'open') void openTurn(pass, id)
+  }
+
+  /**
+   * Stet's opening message on a point, written ahead in the background: the
+   * point the writer will see next and the one after it, so a point already
+   * has its message when the writer gets there. One call per point; a point
+   * that already has a thread, or whose opening is still at the model, is left.
+   */
+  const opening = useRef(new Map<string, AbortController>())
+  const [openingIds, setOpeningIds] = useState<string[]>([])
+  const openedAhead = useRef(new Set<string>())
+  function stopOpening() {
+    for (const controller of opening.current.values()) controller.abort()
+    opening.current.clear()
+    openedAhead.current.clear()
+    setOpeningIds([])
+  }
+  async function openTurn(passId: string, id: string) {
+    const c = latest.current.client
+    const pass = latest.current.passes.find((p) => p.id === passId)
+    const point = pass?.points.find((x) => x.id === id)
+    if (!c || !pass || !point || opening.current.has(id) || (latest.current.discussions[id] ?? []).length) return
+    const controller = new AbortController()
+    opening.current.set(id, controller)
+    setOpeningIds([...opening.current.keys()])
+    setDiscussErrors((e) => ({ ...e, [id]: '' }))
+    try {
+      const reply = await pointTurn(c, {
+        point: subjectOf(point, pass.source),
+        why: 'open',
+        transcript: [],
+        doc: proseOf(view.current?.state.doc.toString() ?? ''),
+        brief: latest.current.hasBrief ? latest.current.brief : null,
+        signal: controller.signal,
+      })
+      if (controller.signal.aborted || (latest.current.discussions[id] ?? []).length) return
+      setDiscussions((d) => ({ ...d, [id]: [reply] }))
+      latest.current.discussions = { ...latest.current.discussions, [id]: [reply] }
+    } catch (e) {
+      if (!controller.signal.aborted) setDiscussErrors((errs) => ({ ...errs, [id]: errorText(e) }))
+    } finally {
+      if (opening.current.get(id) === controller) {
+        opening.current.delete(id)
+        setOpeningIds([...opening.current.keys()])
+      }
+    }
+  }
+  useEffect(() => {
+    const pass = passes.find((p) => p.id === activePass)
+    if (depth !== 'shape' || !client || !pass || pass.unasked) return
+    const next = currentPoint(pass)
+    if (!next) return
+    const rest = pass.points.slice(pass.points.indexOf(next) + 1).concat(pass.points.slice(0, pass.points.indexOf(next)))
+    const after = rest.find((x) => x.status === 'open')
+    for (const point of [next, after]) {
+      if (!point || point.status !== 'open' || openedAhead.current.has(point.id) || (discussions[point.id] ?? []).length) continue
+      openedAhead.current.add(point.id)
+      void openTurn(pass.id, point.id)
+    }
+  }, [passes, activePass, discussions, client, depth])
+
+  /** Mark the point's passage with the brace, and scroll to it when asked. */
+  function markHere(id: string, scroll: boolean) {
+    const at = spotOf(pointById(id))
+    view.current?.dispatch({ effects: [setHere.of(at), ...(at && scroll ? [EditorView.scrollIntoView(at.from, { y: 'center' })] : [])] })
+    markChecked()
+  }
+
+  /** The writer marked a point done, or opened it again. Stet hears about a point the writer closed, says once what remains, and accepts it. */
+  function setPointStatus(id: string, status: Point['status']) {
+    updatePoint(id, (x) => ({ ...x, status }))
+    if (status === 'done' && latest.current.client) {
+      void talkPoint(id, 'overrule')
+      void rescorePass(latest.current.activePass)
+    }
+  }
+
+  /**
+   * A point closed: Stet scores the draft as it is now (`rescore`), and the
+   * letter takes the new score and sentence; what works and the points stay.
+   * A later close cancels an earlier one still at the model, so the last
+   * score heard is against every point closed so far.
+   */
+  const rescoreAbort = useRef<AbortController | null>(null)
+  /** The pass whose score is at the model; the card says so instead of showing a reason that no longer holds. */
+  const [rescoring, setRescoring] = useState<string | null>(null)
+  async function rescorePass(passId: string) {
+    const c = latest.current.client
+    const pass = latest.current.passes.find((p) => p.id === passId)
+    if (!c || !pass?.impression) return
+    rescoreAbort.current?.abort()
+    const controller = new AbortController()
+    rescoreAbort.current = controller
+    // What held the old score may be the very point just closed; it is not shown again.
+    const cleared = latest.current.passes.map((p) => (p.id === passId && p.impression ? { ...p, impression: { ...p.impression, held: undefined } } : p))
+    setPasses(cleared)
+    latest.current.passes = cleared
+    setRescoring(passId)
+    try {
+      const next = await rescore(c, {
+        doc: proseOf(view.current?.state.doc.toString() ?? ''),
+        brief: latest.current.hasBrief ? latest.current.brief : null,
+        impression: pass.impression,
+        points: pass.points.map(({ text, status }) => ({ text, status })),
+        focus: pass.focus,
+        target: passTarget(pass),
+        signal: controller.signal,
+      })
+      if (controller.signal.aborted) return
+      setPasses((all) => all.map((p) => (p.id === passId && p.impression ? { ...p, impression: { ...p.impression, ...next } } : p)))
+    } catch (e) {
+      if (!controller.signal.aborted) console.error(e)
+    } finally {
+      if (rescoreAbort.current === controller) setRescoring(null)
+    }
+  }
+
+  /** Go to the passage Stet offered: a spot of the point's, or a new one where the same thing recurs. */
+  function jumpToSpot(id: string, quote: string) {
+    const v = view.current
+    const point = pointById(id)
+    if (!v || !point) return
+    keepHere(id)
+    const doc = v.state.doc.toString()
+    const at = findQuote(doc, quote)
+    if (!at) return
+    const known = point.spots.findIndex((s) => {
+      const there = findQuote(doc, s.quote, s.anchor?.from ?? 0)
+      return there !== null && there.from < at.to && at.from < there.to
+    })
+    updatePoint(id, (x) => (known >= 0 ? { ...x, at: known } : { ...x, spots: [...x.spots, { quote, anchor: at }], at: x.spots.length }))
+    markHere(id, true)
+  }
+
+  /** Scroll the marked passage back into view. */
+  function showWhere() {
+    const v = view.current
+    const at = v && hereOf(v.state)
+    if (at) v.dispatch({ effects: EditorView.scrollIntoView(at.from, { y: 'center' }) })
+  }
+
+  /** The point as Stet hears it: its move, its passages, the one in hand, and whose feedback it came from. */
+  const subjectOf = (point: Point, source: ShapePass['source']) => ({
+    ...(point.was?.length ? { was: { draft: latest.current.drafting.drafts.at(-1)?.n ?? latest.current.drafting.draft - 1, quotes: point.was } } : {}),
+    text: point.text,
+    spots: point.spots.map((s) => s.quote),
+    at: point.at ?? 0,
+    ...(source ? { from: { name: source.name, said: source.feedback } } : {}),
+  })
+
+  /** Stet reading the passage in hand: after a pause in it, or Check now. */
+  const [checking, setChecking] = useState<string | null>(null)
+
+  /** One turn of Stet working a point with the writer (pointTurn): opening it, checking the passage, answering, or hearing it was marked done. */
+  async function talkPoint(id: string, why: PointWhy, text?: string) {
+    const c = latest.current.client
+    const point = pointById(id)
+    if (!c || !point) return
+    if (why !== 'open' && why !== 'reply') keepHere(id)
+    const fresh = pointById(id)!
+    const source = latest.current.passes.find((p) => p.id === latest.current.activePass)?.source
+    // The writer spoke before Stet's opening came back: their turn goes first, and the opening is dropped.
+    opening.current.get(id)?.abort()
+    discussAbort.current?.abort()
+    const controller = new AbortController()
+    discussAbort.current = controller
+    // A check is the writer's turn too: their edit, as the passage reads now, so the thread keeps its back-and-forth.
+    const edited = why === 'check' ? hereText()?.trim() : undefined
+    const said = text ? [{ role: 'writer' as const, text }] : edited ? [{ role: 'writer' as const, text: edited, edit: true }] : []
+    const sent = [...(latest.current.discussions[id] ?? []), ...said]
+    setDiscussions((d) => ({ ...d, [id]: sent }))
+    latest.current.discussions = { ...latest.current.discussions, [id]: sent }
+    setDiscussErrors((e) => ({ ...e, [id]: '' }))
+    if (why === 'check') setChecking(id)
+    else setDiscussBusy(id)
+    // The point's passages and the draft as Stet last read them: Stet may quote what the writer just cut.
+    const earlier = [...point.spots.map((s) => s.quote), checkedDoc.current]
+    markChecked()
+    try {
+      const reply = await pointTurn(c, {
+        point: subjectOf(fresh, source),
+        why,
+        transcript: sent,
+        doc: proseOf(view.current?.state.doc.toString() ?? ''),
+        brief: latest.current.hasBrief ? latest.current.brief : null,
+        earlier,
+        canLookUp: canLookUp(),
+        signal: controller.signal,
+      })
+      if (controller.signal.aborted) return
+      const thread = [...(latest.current.discussions[id] ?? sent), reply]
+      setDiscussions((d) => ({ ...d, [id]: thread }))
+      latest.current.discussions = { ...latest.current.discussions, [id]: thread }
+      if (reply.suggestLookup) void lookUp(id, null, reply.suggestLookup, fresh.text)
+      if (reply.resolved && why !== 'overrule') {
+        updatePoint(id, (x) => ({ ...x, status: 'done' }))
+        void rescorePass(latest.current.activePass)
+      }
+    } catch (e) {
+      if (!controller.signal.aborted) setDiscussErrors((errs) => ({ ...errs, [id]: errorText(e) }))
+    } finally {
+      if (discussAbort.current === controller) {
+        setDiscussBusy(null)
+        setChecking(null)
+      }
+    }
+  }
+
+  /** After a pause in typing, Stet reads the passage in hand once, if the writer changed it. */
+  const checkTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  function touchPoint() {
+    if (checkTimer.current) clearTimeout(checkTimer.current)
+    const id = hereOn.current ? latest.current.passes.find((p) => p.id === latest.current.activePass)?.current : undefined
+    if (!id || !latest.current.client) return
+    checkTimer.current = setTimeout(() => {
+      const now = hereText()
+      const point = pointById(id)
+      if (!hereOn.current || !point || point.status !== 'open' || now === null || now === checkedText.current) return
+      if (latest.current.passes.find((p) => p.id === latest.current.activePass)?.current !== id) return
+      void talkPoint(id, 'check')
+    }, IDLE_MS_AI)
+  }
+
+  /** The word count a request for a length asks to reach, counted from the draft as it stands now. */
+  function asTarget(focus: string): { target?: number } {
+    const goal = lengthGoal(focus)
+    return goal ? { target: lengthTarget(goal, wordCount(proseOf(view.current?.state.doc.toString() ?? ''))) } : {}
+  }
+
+  /** Start a Shape pass for what the writer asks now, and read for it. The first pass, until asked, takes the request itself. */
+  function startPass(focus: string) {
+    const waiting = latest.current.passes.find((p) => p.id === latest.current.activePass)
+    if (waiting?.unasked) {
+      const asked: ShapePass = { id: waiting.id, focus: focus.trim(), createdAt: waiting.createdAt, points: waiting.points, ...asTarget(focus) }
+      const all = latest.current.passes.map((p) => (p.id === waiting.id ? asked : p))
+      setPasses(all)
+      latest.current.passes = all
+      void loop.current?.runNow()
+      return
+    }
+    const pass = { ...newPass(focus), ...asTarget(focus) }
+    setPasses((all) => [...all, pass])
+    latest.current.passes = [...latest.current.passes, pass]
+    selectPass(pass.id)
+    view.current?.dispatch({ effects: setNotesPass.of(pass.id) })
+    void loop.current?.runNow()
+  }
+
+  /**
+   * A pass from what another person said: Stet splits it into points in
+   * their order and finds where each lands, and the card turns to it. No
+   * read and no score. A first pass not yet asked becomes this pass.
+   */
+  async function startReview(name: string, feedback: string) {
+    const c = latest.current.client
+    if (!c) throw new Error('Set up a model in Settings to split feedback.')
+    const doc = view.current?.state.doc.toString() ?? ''
+    const { points: split, rewrite } = await splitFeedback(c, { name, feedback, doc: proseOf(doc), brief: latest.current.hasBrief ? latest.current.brief : null })
+    const waiting = latest.current.passes.find((p) => p.id === latest.current.activePass)
+    const base = waiting?.unasked ? { id: waiting.id, createdAt: waiting.createdAt } : newPass('')
+    const pass: ShapePass = { id: base.id, createdAt: base.createdAt, focus: '', source: { name, feedback, ...(rewrite ? { rewrite } : {}) }, points: anchorSpots(doc, pointsFromLetter(split)) }
+    const all = waiting?.unasked ? latest.current.passes.map((p) => (p.id === pass.id ? pass : p)) : [...latest.current.passes, pass]
+    setPasses(all)
+    latest.current.passes = all
+    selectPass(pass.id)
+    view.current?.dispatch({ effects: setNotesPass.of(pass.id) })
+  }
+
+  /**
+   * Read the working draft against the last one and the passes it answers
+   * (`compareDrafts`): one call, whose letter becomes a pass of this draft
+   * (`ShapePass.compare`), its points worked like any other. A first pass
+   * not yet asked becomes this pass. The model never reads for it again.
+   */
+  /** The feedback the working draft answers, from the last draft's passes (`Session.answers`). */
+  function answersOf(): Yardstick[] {
+    const d = latest.current.drafting
+    const last = d.drafts.at(-1)
+    return (last?.passes ?? [])
+      .filter((p) => d.answers.includes(p.id))
+      .flatMap((p): Yardstick[] =>
+        p.source
+          ? [{ kind: 'person', name: p.source.name, said: p.source.feedback }]
+          : p.impression
+            ? [{ kind: 'stet', score: p.impression.score, summary: p.impression.summary, works: p.impression.works, points: p.points.map(({ text, status }) => ({ text, status })) }]
+            : [],
+      )
+  }
+
+  /** A conversation about the whole piece in a later draft sees the draft set aside and the feedback the new one answers. */
+  function rewriteOf(key: string): Rewrite | undefined {
+    const d = latest.current.drafting
+    const last = d.drafts.at(-1)
+    if (!last || !key.startsWith(pieceKey(''))) return undefined
+    return { before: proseOf(last.text), beforeN: last.n, afterN: d.draft, answers: answersOf() }
+  }
+
+  /** Quote a selected passage (of an earlier draft or this one) over the conversation about the piece, which sits under the letter at Shape. */
+  function askAboutPassage(draft: number, quote: string) {
+    setAskAbout({ draft, quote })
+    setCardFace('letter')
+    changeDepth('shape')
+  }
+
+  async function compareNow() {
+    const c = latest.current.client
+    const v = view.current
+    const d = latest.current.drafting
+    const last = d.drafts.at(-1)
+    if (!c || !v || !last || comparing) return
+    setComparing(true)
+    setCompareError(null)
+    try {
+      const doc = v.state.doc.toString()
+      const answered = last.passes.filter((p) => d.answers.includes(p.id))
+      const answers = answersOf()
+      const result = await compareDrafts(c, {
+        before: proseOf(last.text),
+        after: proseOf(doc),
+        beforeN: last.n,
+        afterN: d.draft,
+        answers,
+        brief: latest.current.hasBrief ? latest.current.brief : null,
+        guide: await readGuide(latest.current.settings?.guide ?? null),
+      })
+      // The score then: of the Stet pass the draft answers, else its last scored pass.
+      const scored = [...answered, ...last.passes].filter((p) => p.impression && !p.source)
+      const before = scored[0]?.impression?.score ?? null
+      const points = anchorSpots(doc, pointsFromLetter(result.points)).map((x, i) => (result.points[i]!.was.length ? { ...x, was: result.points[i]!.was } : x))
+      const waiting = latest.current.passes.find((p) => p.id === latest.current.activePass)
+      const base = waiting?.unasked ? { id: waiting.id, createdAt: waiting.createdAt } : newPass('')
+      const pass: ShapePass = {
+        id: base.id,
+        createdAt: base.createdAt,
+        focus: '',
+        impression: { depth: 'shape', score: result.score as 1 | 2 | 3 | 4 | 5, summary: result.summary, works: [], points: result.points.map(({ text, quotes }) => ({ text, quotes })) },
+        points,
+        compare: { against: last.n, before, answered: result.answered, lost: result.lost, added: result.added },
+      }
+      const all = waiting?.unasked ? latest.current.passes.map((p) => (p.id === pass.id ? pass : p)) : [...latest.current.passes, pass]
+      setPasses(all)
+      latest.current.passes = all
+      selectPass(pass.id)
+      v.dispatch({ effects: setNotesPass.of(pass.id) })
+    } catch (e) {
+      setCompareError(errorText(e))
+    } finally {
+      setComparing(false)
+    }
+  }
+
+  /**
+   * Forget everything the reader has said about this file (notes, scores,
+   * conversations) and read it again from the top at Shape. The brief is the
+   * writer's and stays.
+   */
+  function startOver(everything = false) {
+    discussAbort.current?.abort()
+    researchAbort.current?.abort()
+    stopOpening()
+    setDiscussions({})
+    setDiscussErrors({})
+    setDiscussBusy(null)
+    briefAbort.current?.abort()
+    setBriefReview({ reviewed: '', questions: [] })
+    // A fresh first pass: like a new file's, it asks what to read for before the model reads.
+    const first = newPass()
+    setPasses([first])
+    latest.current.passes = [first]
+    setRead({})
+    latest.current.read = {}
+    setPaneWas(null)
+    setCompareError(null)
+    // Reset this file (Settings) also forgets every earlier draft: the file is Draft 1 again, as its text stands now.
+    if (everything) {
+      const fresh = { ...draftsOf({}), pane: latest.current.drafting.pane }
+      setDrafting(fresh)
+      latest.current.drafting = fresh
+      setPaneDraft(null)
+      movedRef.current = false
+      setMoved(false)
+    }
+    selectPass(first.id)
+    setDepth(DEFAULT_DEPTH)
+    latest.current.depth = DEFAULT_DEPTH
+    view.current?.dispatch({ effects: [setNotes.of([]), setNotesDepth.of(DEFAULT_DEPTH), setNotesPass.of(first.id)] })
+    readAnyway.current = true
+    setReadWithoutBrief(true)
+    void loop.current?.reread()
+  }
+
+  /**
+   * Set the working draft aside as it stands and start the next one, against
+   * the passes it answers. The text stays (the writer rewrites from their own
+   * words); the reader starts over on it, and the draft just kept opens
+   * beside it, at the place the writer was.
+   */
+  function startDraft(answers: string[], blank = false) {
+    const v = view.current
+    if (!v) return
+    discussAbort.current?.abort()
+    researchAbort.current?.abort()
+    stopOpening()
+    setDiscussErrors({})
+    setDiscussBusy(null)
+    const l = latest.current
+    const first = newPass()
+    const next = setDraftAside(
+      { notes: l.notes, discussions: l.discussions, depth: l.depth, passes: l.passes, activePass: l.activePass, briefReview: l.briefReview, read: l.read, ...l.drafting },
+      { text: v.state.doc.toString(), answers, first, at: new Date().toISOString() },
+    )
+    paneStart.current = v.lineBlockAtHeight(v.scrollDOM.scrollTop).from
+    setDiscussions({})
+    latest.current.discussions = {}
+    setPasses(next.passes)
+    latest.current.passes = next.passes
+    setRead({})
+    latest.current.read = {}
+    setDrafting(draftsOf(next))
+    latest.current.drafting = draftsOf(next)
+    setPaneDraft(null)
+    setPaneWas(null)
+    movedRef.current = false
+    setMoved(false)
+    setCompareError(null)
+    selectPass(first.id)
+    setDepth(DEFAULT_DEPTH)
+    latest.current.depth = DEFAULT_DEPTH
+    setSelectedId(null)
+    v.dispatch({ effects: [setNotes.of([]), setNotesDepth.of(DEFAULT_DEPTH), setNotesPass.of(first.id)] })
+    // A blank draft keeps the frontmatter and imports and clears the prose; Draft 1 is beside it to copy from. Undo brings the text back.
+    if (blank) {
+      const end = preambleEnd(v.state.doc)
+      const keep = end ? '\n\n' : ''
+      v.dispatch({ changes: { from: end, to: v.state.doc.length, insert: keep }, selection: { anchor: end + keep.length }, scrollIntoView: true })
+      v.focus()
+    }
+  }
+
+  /** Step to Brief to write the brief, or to Shape or Line to have the reader read there now (which puts the brief away). */
+  function changeDepth(next: Depth) {
+    // Stepping opens the dock on the step's work: the brief, the Shape card, Line's notes.
+    setCardOpen(true)
+    if (next === depth) return
+    setDepth(next)
+    latest.current.depth = next
+    setSelectedId(null)
+    void loop.current?.runNow()
+  }
+  useEffect(() => {
+    const v = view.current
+    if (v && v.state.field(notesField).selectedId !== selectedId) v.dispatch({ effects: setSelectedNote.of(selectedId) })
+  }, [selectedId, editorKey])
+
+  /** The box the editor fills; bubbles are placed relative to it. */
+  const editorBox = useRef<HTMLDivElement>(null)
+  /**
+   * The Shape card takes the room right of the draft, less a gap for the
+   * point's mark: 340 px at least, 520 at most, so it widens on a wide screen.
+   */
+  /** The row the drafts share: the earlier one on the left, the working one on the right. */
+  const mainBox = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const box = mainBox.current
+    if (!box) return
+    const watch = new ResizeObserver(() => setMainWidth(box.getBoundingClientRect().width))
+    watch.observe(box)
+    return () => watch.disconnect()
+  }, [booted])
+  /** The width the writer dragged the Shape card to, kept across files. */
+  const [cardChosen, setCardChosen] = useState(CARD_DEFAULT)
+  const paneShown = !!(drafting.drafts.length && drafting.pane.open)
+  /** The widest the card may be and still leave the draft its room (and an open earlier draft its least). */
+  const cardRoom = mainWidth - DRAFT_MIN - CARD_GAP - (paneShown ? PANE_MIN + DIVIDER : 0)
+  const cardWidth = Math.round(Math.max(CARD_MIN, Math.min(cardChosen, CARD_MAX, cardRoom)))
+  /** The strip the draft's scroller leaves on the right for the card (and Line's bubbles); the draft centers in what is left. */
+  const strip = cardWidth + CARD_GAP
+  const WORKING_MIN = DRAFT_MIN + strip
+  /** Drag the card's left edge; the width is kept for every file. */
+  function dragCard(e: React.PointerEvent<HTMLDivElement>) {
+    e.preventDefault()
+    const right = (editorBox.current?.getBoundingClientRect().right ?? 0) - 12
+    let width = cardWidth
+    const move = (m: PointerEvent) => {
+      width = Math.round(Math.max(CARD_MIN, Math.min(right - m.clientX, CARD_MAX, cardRoom)))
+      setCardChosen(width)
+    }
+    const up = () => {
+      document.removeEventListener('pointermove', move)
+      document.removeEventListener('pointerup', up)
+      void saveCardWidth(width)
+    }
+    document.addEventListener('pointermove', move)
+    document.addEventListener('pointerup', up)
+  }
+  /** The draft column's width as the writer dragged it (px), or null for the line width in Settings; kept for every file. */
+  const [draftChosen, setDraftChosen] = useState<number | null>(null)
+  const [editorView, setEditorView] = useState<EditorView | null>(null)
+  /** Where the draft column's edges sit in the editor box, for the handles that drag them: the text's left, and past the pins on its right. */
+  const [edges, setEdges] = useState<{ left: number; right: number } | null>(null)
+  useEffect(() => {
+    const box = editorBox.current
+    const content = editorView?.contentDOM
+    if (!box || !content) return
+    const fit = () => {
+      const b = box.getBoundingClientRect()
+      const c = content.getBoundingClientRect()
+      const pins = editorView.dom.querySelector('.mn-pins')?.getBoundingClientRect()
+      setEdges({ left: c.left - b.left, right: Math.max(c.right, pins?.right ?? 0) - b.left })
+    }
+    fit()
+    const watch = new ResizeObserver(fit)
+    watch.observe(box)
+    watch.observe(content)
+    return () => watch.disconnect()
+    // The strip moves the column without resizing it.
+  }, [editorView, strip])
+  /**
+   * Drag either edge of the draft column: it widens or narrows on both sides,
+   * so it stays centered, from 56ch to what the room allows. A double click
+   * puts it back to the line width in Settings.
+   */
+  function dragDraft(e: React.PointerEvent<HTMLDivElement>, side: 'left' | 'right') {
+    e.preventDefault()
+    const content = view.current?.contentDOM
+    const box = editorBox.current
+    if (!content || !box) return
+    const start = content.getBoundingClientRect().width
+    const most = box.getBoundingClientRect().width - strip - 48
+    const x0 = e.clientX
+    let width = start
+    const move = (m: PointerEvent) => {
+      const dx = (m.clientX - x0) * (side === 'right' ? 2 : -2)
+      width = Math.round(Math.max(DRAFT_MIN, Math.min(start + dx, most)))
+      setDraftChosen(width)
+    }
+    const up = () => {
+      document.removeEventListener('pointermove', move)
+      document.removeEventListener('pointerup', up)
+      void saveDraftWidth(width)
+    }
+    document.addEventListener('pointermove', move)
+    document.addEventListener('pointerup', up)
+  }
+  function resetDraftWidth() {
+    setDraftChosen(null)
+    void saveDraftWidth(null)
+  }
+  /** The earlier draft the pane shows: the one picked, else the last. */
+  const shownDraft: Draft | undefined = drafting.drafts.find((d) => d.n === paneDraft) ?? drafting.drafts[drafting.drafts.length - 1]
+  /**
+   * The pane takes a third of the room left of the card strip, 320 px at
+   * least, or the width the writer dragged it to; the working draft keeps
+   * room for 56ch and the strip. When both do not fit, the pane is a tab.
+   */
+  const paneWidth = Math.round(Math.max(PANE_MIN, Math.min(drafting.pane.width ?? (mainWidth - strip) * 0.34, mainWidth - WORKING_MIN)))
+  const paneNarrow = mainWidth > 0 && mainWidth - PANE_MIN < WORKING_MIN
+  const paneOverlay = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!paneOver) return
+    const away = (e: PointerEvent) => {
+      if (!paneOverlay.current?.contains(e.target as Node)) setPaneOver(false)
+    }
+    document.addEventListener('pointerdown', away)
+    return () => document.removeEventListener('pointerdown', away)
+  }, [paneOver])
+  useEffect(() => {
+    if (!paneNarrow) setPaneOver(false)
+  }, [paneNarrow])
+  /** Drag the line between the drafts; the width is kept with the file. */
+  function dragPane(e: React.PointerEvent<HTMLDivElement>) {
+    e.preventDefault()
+    const left = mainBox.current?.getBoundingClientRect().left ?? 0
+    const move = (m: PointerEvent) => {
+      const width = Math.round(Math.max(PANE_MIN, Math.min(m.clientX - left, mainWidth - WORKING_MIN)))
+      setDrafting((d) => ({ ...d, pane: { ...d.pane, width } }))
+    }
+    const up = () => {
+      document.removeEventListener('pointermove', move)
+      document.removeEventListener('pointerup', up)
+    }
+    document.addEventListener('pointermove', move)
+    document.addEventListener('pointerup', up)
+  }
+  const pane = shownDraft && (
+    <DraftPane
+      key={`${editorKey}:${shownDraft.n}`}
+      draft={shownDraft}
+      drafts={drafting.drafts}
+      onPick={setPaneDraft}
+      onClose={togglePane}
+      was={shownDraft.n === drafting.drafts.at(-1)?.n ? paneWas : null}
+      onAsk={client ? (quote) => askAboutPassage(shownDraft.n, quote) : null}
+      takeStart={() => {
+        const at = paneStart.current
+        paneStart.current = null
+        return at
+      }}
+    />
+  )
+
+  /** Every line's notes as a bubble in the editor's margin, level with the line and right after its pin. */
+  const margin = useMemo<{ lines: LineBubble[]; left: number } | null>(() => {
+    const v = view.current
+    const box = editorBox.current?.getBoundingClientRect()
+    const gutter = v?.dom.querySelector('.mn-pins')?.getBoundingClientRect()
+    if (!v || !box || !gutter) return null
+    const lines = notesByLine(notesState, v.state.doc)
+      .filter((g) => marginOpen || g.notes.some((n) => n.id === selectedId))
+      .map((g) => ({ notes: g.notes, top: v.documentTop + v.lineBlockAt(g.line).top - box.top }))
+    return lines.length ? { lines, left: gutter.right - box.left + 6 } : null
+    // layoutTick is the signal that lines moved; it is not read directly.
+  }, [notesState, layoutTick, marginOpen, selectedId])
+  /** Notes whose quoted text the writer has changed since the reader saw it. Mapped anchors change on every edit, so this follows notesState. */
+  const editedIds = useMemo(() => {
+    const v = view.current
+    return new Set(v ? notesState.notes.filter((n) => isEdited(n, v.state.doc)).map((n) => n.id) : [])
+  }, [notesState])
+  /** Layout ticks matter only while bubbles are showing, since they follow their lines. */
+  const bubblesOn = useRef(false)
+  bubblesOn.current = margin !== null
+
+  /** The pass on screen, and the point its card is turned to (none on the letter, at another step, or with the card away). */
+  const shownPass = passes.find((p) => p.id === activePass) ?? passes[0]!
+  const workingPoint = depth === 'shape' && cardOpen && cardFace === 'point' ? (shownPass.points.find((x) => x.id === shownPass.current) ?? undefined) : undefined
+  // The draft marks the point's passage with the reading brace, labeled "here"; it follows edits on its own from then on.
+  useEffect(() => {
+    view.current?.dispatch({ effects: setHere.of(spotOf(workingPoint)) })
+    markChecked()
+    // Only when the point in hand changes, not on every edit: the mark is mapped through edits.
+  }, [workingPoint?.id, editorKey])
+  /** Layout ticks matter while a point's passage is marked, to know whether it is in sight. */
+  const hereOn = useRef(false)
+  hereOn.current = workingPoint !== undefined
+  /** The marked passage is on screen (or nothing is marked); otherwise the card offers Show me where. */
+  const hereInSight = useMemo(() => {
+    const v = view.current
+    const at = v && hereOf(v.state)
+    if (!v || !at) return true
+    const box = v.scrollDOM.getBoundingClientRect()
+    const top = v.documentTop + v.lineBlockAt(at.from).top
+    const bottom = v.documentTop + v.lineBlockAt(at.to).bottom
+    // The pill covers the foot of the box.
+    return bottom > box.top + 10 && top < box.bottom - 12
+    // layoutTick is the signal that lines moved; it is not read directly.
+  }, [layoutTick, workingPoint?.id])
+  /** What a note card needs from here, the same in the list and in a bubble. */
+  const noteCtx: NoteContext = {
+    editedIds,
+    revisitingIds: revisiting,
+    discussions,
+    busyKey: discussBusy,
+    errors: discussErrors,
+    canDiscuss: client !== null,
+    onDiscuss: (key, note, text) => void discuss(key, note, text),
+    researchKey,
+    onStopLookup: () => researchAbort.current?.abort(),
+    onDone: (note) => {
+      setNoteStatusTo(note, 'dismissed')
+      // The writer is through with this line: its bubble closes, unless another note on it is still open.
+      const v = view.current
+      const line = v && notesByLine(v.state.field(notesField), v.state.doc).find((g) => g.notes.some((n) => n.id === note.id))
+      if (!line || line.notes.every(isClosed)) setSelectedId(null)
+    },
+    onReopen: (note) => setNoteStatusTo(note, 'open'),
+  }
+
+  function toggleMargin() {
+    const next = !marginOpen
+    setMarginOpen(next)
+    void saveMarginOpen(next)
+  }
+  const toggleMarginRef = useRef(toggleMargin)
+  toggleMarginRef.current = toggleMargin
+
+  /** Put the Shape card away or bring it out; from another step, go to Shape, which brings it out. */
+  /** The earlier draft beside the working one: out or away (⌘⇧D, the header's button, the pane's X). */
+  function togglePane() {
+    if (!latest.current.drafting.drafts.length) return
+    setDrafting((d) => ({ ...d, pane: { ...d.pane, open: !d.pane.open } }))
+    setPaneOver(false)
+  }
+  const togglePaneRef = useRef(togglePane)
+  togglePaneRef.current = togglePane
+
+  function toggleCard() {
+    setCardOpen((o) => !o)
+  }
+  const changeDepthRef = useRef(changeDepth)
+  changeDepthRef.current = changeDepth
+  const toggleCardRef = useRef(toggleCard)
+  toggleCardRef.current = toggleCard
+
+  /** A pin click opens its line's notes without moving the cursor; a second click closes them. */
+  function togglePin(noteIds: string[]) {
+    setSelectedId((id) => (id && noteIds.includes(id) ? null : (noteIds[0] ?? null)))
+  }
+
+  /** Done or reopened: the note stays where it is, closed notes kept as history. */
+  function setNoteStatusTo(note: Note, status: Note['status']) {
+    view.current?.dispatch({ effects: setNoteStatus.of({ id: note.id, status }) })
+  }
+
+  async function open() {
+    const file = await platform.openFile()
+    if (!file) return
+    await show(file.name, file.handle, file.text)
+  }
+
+  /** Open a file by path: a recent one, or the last one open when the app starts. Desktop only. */
+  async function openPath(path: string): Promise<boolean> {
+    if (!platform.files) return false
+    try {
+      if (!(await platform.files.exists(path))) return false
+      const text = await platform.files.read(path)
+      const name = fileNameOf(path)
+      await show(name, path, text)
+      return true
+    } catch (e) {
+      console.error(e)
+      return false
+    }
+  }
+
+  async function show(name: string, handle: unknown, text: string) {
+    flushSession()
+    sessionLoaded.current = false
+    setFileName(name)
+    fileHandle.current = handle
+    const path = typeof handle === 'string' ? handle : null
+    setFilePath(path)
+    if (path) setRecent(await rememberRecent(path, name))
+    const pr = path ? await loadPrFile(path) : null
+    setPrFile(pr)
+    latest.current.prFile = pr
+    setUncommitted(pr !== null && text !== pr.base)
+    setPrNewer(null)
+    const key = fileKey(handle, name)
+    setDirty(false)
+    setInitialDoc(text)
+    diskText.current = path ? text : null
+    setOnDisk(null)
+    readAnyway.current = false
+    setReadWithoutBrief(false)
+    const fileBrief = (await loadBrief(key, name)) ?? emptyBrief()
+    setBrief(fileBrief)
+    const session = await loadSession(key, briefKey(fileBrief))
+    savedNotes.current = session ? reanchor(text, session.notes) : null
+    setDepth(session?.depth ?? DEFAULT_DEPTH)
+    const filePasses = session?.passes ?? [newPass()]
+    setPasses(filePasses)
+    setActivePass(session?.activePass ?? filePasses[0]!.id)
+    setRead(session?.read ?? {})
+    setDrafting(session ? draftsOf(session) : draftsOf({}))
+    setPaneDraft(null)
+    setPaneWas(null)
+    setCompareError(null)
+    briefAbort.current?.abort()
+    setBriefReview(session?.briefReview ?? { reviewed: '', questions: [] })
+    discussAbort.current?.abort()
+    researchAbort.current?.abort()
+    stopOpening()
+    setDiscussions(session?.discussions ?? {})
+    setDiscussErrors({})
+    setDiscussBusy(null)
+    setSelectedId(null)
+    setCardOpen(true)
+    setCardFace('letter')
+    setEditorKey((k) => k + 1) // remount the editor with the new document
+    if (path && pr) void checkPr(path, pr)
+  }
+
+  async function save() {
+    const v = view.current
+    if (!v) return
+    const name = latest.current.fileName
+    const text = v.state.doc.toString()
+    const saved = await platform.saveFile(fileHandle.current, name, text)
+    if (!saved) return
+    diskText.current = text
+    setOnDisk(null)
+    const key = fileKey(saved.handle, saved.name)
+    if (key !== latest.current.file) await saveBrief(key, latest.current.brief)
+    setFileName(saved.name)
+    fileHandle.current = saved.handle
+    if (typeof saved.handle === 'string') {
+      setFilePath(saved.handle)
+      setRecent(await rememberRecent(saved.handle, saved.name))
+    }
+    setDirty(false)
+  }
+  const saveRef = useRef(save)
+  saveRef.current = save
+
+  async function onSaveSettings(next: Settings, key: string) {
+    setSettings(next)
+    setApiKey(key)
+    await saveSettings(next)
+    await saveKey(next.provider, key)
+    await checkProgram(next)
+    setShowSettings(false)
+    void loop.current?.runNow()
+  }
+
+  async function onBriefChange(next: Brief) {
+    setBrief(next)
+    latest.current.brief = next
+    latest.current.hasBrief = next.purpose.trim() !== '' || next.audience.trim() !== ''
+    await saveBrief(latest.current.file, next)
+  }
+
+  /**
+   * "Looks good": the writer is done with the brief. Only now does the reader
+   * look at it, and only once: questions keep the letter open, and the next
+   * "Looks good" goes on with the brief as the writer left it. Resolves true
+   * when the letter can close; the reader then reads at Shape.
+   */
+  async function finishBrief(): Promise<boolean> {
+    const key = briefKey(latest.current.brief)
+    const review = latest.current.briefReview
+    if (review.reviewed !== key && review.questions.length === 0 && (await reviewBriefNow()).length > 0) return false
+    setBriefReview({ reviewed: key, questions: [] })
+    const wasShape = latest.current.depth === 'shape'
+    changeDepth('shape')
+    if (wasShape) void loop.current?.runNow()
+    return true
+  }
+
+  /**
+   * Have the reader question the brief: at most one question per part, shown
+   * beside that part in the letter. The draft goes along so it can ask where
+   * the two disagree. Resolves to the questions, none when it has nothing to
+   * ask or could not ask.
+   */
+  async function reviewBriefNow(): Promise<BriefQuestion[]> {
+    const c = latest.current.client
+    const b = latest.current.brief
+    const key = briefKey(b)
+    if (!c) return []
+    briefAbort.current?.abort()
+    if (!b.purpose.trim() && !b.audience.trim() && !b.promise.trim() && b.flow.length === 0) return []
+    const controller = new AbortController()
+    briefAbort.current = controller
+    setReviewingBrief(true)
+    try {
+      const questions = await reviewBrief(c, { brief: b, doc: proseOf(view.current?.state.doc.toString() ?? ''), signal: controller.signal })
+      if (controller.signal.aborted) return []
+      setBriefReview({ reviewed: key, questions })
+      return questions
+    } catch (e) {
+      if (!controller.signal.aborted) console.error(e)
+      return []
+    } finally {
+      if (briefAbort.current === controller) setReviewingBrief(false)
+    }
+  }
+
+  /** Read the piece with the model even though there is no brief. */
+  function readWithoutBriefNow() {
+    readAnyway.current = true
+    setReadWithoutBrief(true)
+    void loop.current?.runNow()
+  }
+
+  /** One turn of a conversation with the reader about a note, or about the piece (note null). */
+  async function discuss(key: string, note: Note | null, text: string, about?: DiscussionMessage['about']) {
+    const c = latest.current.client
+    if (!c) return
+    discussAbort.current?.abort()
+    const controller = new AbortController()
+    discussAbort.current = controller
+    const sent: DiscussionMessage[] = [...(discussions[key] ?? []), { role: 'writer', text, ...(about ? { about } : {}) }]
+    setDiscussions((d) => ({ ...d, [key]: sent }))
+    setDiscussErrors((e) => ({ ...e, [key]: '' }))
+    setDiscussBusy(key)
+    const rewrite = rewriteOf(key)
+    try {
+      const doc = proseOf(view.current?.state.doc.toString() ?? '')
+      const reply = await nextDiscussionTurn(c, {
+        transcript: sent,
+        doc,
+        brief: latest.current.hasBrief ? latest.current.brief : null,
+        note,
+        impression: latest.current.passes.find((p) => p.id === latest.current.activePass)?.impression ?? null,
+        ...(rewrite ? { rewrite } : {}),
+        canLookUp: canLookUp(),
+        signal: controller.signal,
+      })
+      if (controller.signal.aborted) return
+      // The reader called the note settled: close it, as a met revisit does. Only an open note; one the writer closed stays as they left it.
+      const current = reply.resolved && note ? view.current?.state.field(notesField).notes.find((n) => n.id === note.id) : undefined
+      if (current?.status === 'open') setNoteStatusTo(current, 'resolved')
+      else delete reply.resolved
+      const thread = [...sent, reply]
+      setDiscussions((d) => ({ ...d, [key]: thread }))
+      latest.current.discussions = { ...latest.current.discussions, [key]: thread }
+      if (reply.suggestLookup) void lookUp(key, note, reply.suggestLookup)
+    } catch (e) {
+      if (!controller.signal.aborted) setDiscussErrors((errs) => ({ ...errs, [key]: errorText(e) }))
+    } finally {
+      if (discussAbort.current === controller) setDiscussBusy(null)
+    }
+  }
+
+  /** A lookup can run now: on desktop, with the Claude Code login, some sources, and none running. Replies are told, so they never promise one that cannot. */
+  function canLookUp(): boolean {
+    const s = latest.current.settings
+    return !!platform.commands && s?.provider === 'claude-cli' && latest.current.client !== null && hasResearchSources(s.research) && lookingUp.current === null
+  }
+
+  /**
+   * Stet looks up what its reply in a thread said it would check, right
+   * after that reply: research runs only in answer to something the writer
+   * sent. The answer joins the thread's conversation, so later replies can
+   * build on the facts.
+   */
+  async function lookUp(key: string, note: Note | null, question: string, point?: string) {
+    const s = latest.current.settings
+    if (!platform.commands || !s || s.provider !== 'claude-cli' || !hasResearchSources(s.research)) return
+    researchAbort.current?.abort()
+    const controller = new AbortController()
+    researchAbort.current = controller
+    const sent: DiscussionMessage[] = latest.current.discussions[key] ?? []
+    const rewrite = rewriteOf(key)
+    setDiscussErrors((e) => ({ ...e, [key]: '' }))
+    setResearchKey(key)
+    lookingUp.current = key
+    try {
+      const clones = await syncClones(s.research.repos, controller.signal)
+      if (controller.signal.aborted) return
+      const answer = await research(platform.commands, {
+        question,
+        transcript: sent,
+        doc: proseOf(view.current?.state.doc.toString() ?? ''),
+        brief: latest.current.hasBrief ? latest.current.brief : null,
+        note,
+        ...(point ? { point } : {}),
+        ...(rewrite ? { rewrite } : {}),
+        impression: latest.current.passes.find((p) => p.id === latest.current.activePass)?.impression ?? null,
+        sources: s.research,
+        clones,
+        ...(s.model ? { model: s.model } : {}),
+        signal: controller.signal,
+      })
+      if (controller.signal.aborted) return
+      // Other turns may have landed in this thread while the lookup ran; the answer goes on the end.
+      setDiscussions((d) => ({ ...d, [key]: [...(d[key] ?? sent), answer] }))
+    } catch (e) {
+      if (!controller.signal.aborted) setDiscussErrors((errs) => ({ ...errs, [key]: errorText(e) }))
+    } finally {
+      if (researchAbort.current === controller) {
+        setResearchKey(null)
+        lookingUp.current = null
+      }
+    }
+  }
+
+  /**
+   * Bring Stet's own clone of each research repo to the tip of its default
+   * branch: a shallow `gh repo clone` the first time, `git fetch` and `reset`
+   * after. A clone that cannot be updated (offline) is read as it is; a repo
+   * that cannot be cloned at all fails the lookup with gh's own words.
+   */
+  async function syncClones(repos: string[], signal: AbortSignal): Promise<Record<string, string>> {
+    if (!repos.length || !platform.commands || !platform.files) return {}
+    const dataDir = await platform.files.dataDir()
+    const out: Record<string, string> = {}
+    await Promise.all(
+      repos.map(async (slug) => {
+        const dir = clonePath(dataDir, slug)
+        // The clone folder, not its .git: the fs scope's wildcards never match a dot-named part, so asking about .git is refused.
+        const exists = await platform.files!.exists(dir)
+        try {
+          await syncRepo(platform.commands!, { slug, dir, exists, signal })
+        } catch (e) {
+          if (!exists) throw new Error(`Could not clone ${slug}: ${errorText(e)}`)
+          console.warn(`${slug} not updated; reading the clone as it is`, e)
+        }
+        out[slug] = dir
+      }),
+    )
+    return out
+  }
+
+  /** The pill's Read again and the View menu's: read everything from scratch, brief or not. */
+  function rereadNow() {
+    readAnyway.current = true
+    setReadWithoutBrief(true)
+    void loop.current?.reread()
+  }
+
+  /** ⌘F from the menu: search whichever draft has focus, the working one otherwise. */
+  function findInDraft() {
+    const box = document.activeElement?.closest<HTMLElement>('.cm-editor')
+    const v = (box && EditorView.findFromDOM(box)) ?? view.current
+    if (v) openSearchPanel(v)
+  }
+
+  const menuActions = useRef<MenuActions>(null!)
+  menuActions.current = {
+    open: () => void open(),
+    openPr: () => platform.commands && platform.files && setShowOpenPr(true),
+    // A file that is gone drops off the list when picked.
+    openRecent: (path) => void openPath(path).then(async (ok) => ok || setRecent(await forgetRecent(path))),
+    save: () => void save(),
+    commit: () => prFile && uncommitted && setShowCommit(true),
+    openPrOnGitHub: () => prFile && void platform.openURL(prFile.url),
+    settings: () => setShowSettings(true),
+    find: findInDraft,
+    brief: () => changeDepth('brief'),
+    card: toggleCard,
+    margin: toggleMargin,
+    pane: togglePane,
+    reread: rereadNow,
+  }
+  useEffect(() => {
+    void platform.menu?.install(() => menuActions.current)
+  }, [])
+  useEffect(() => {
+    void platform.menu?.update({
+      pr: prFile !== null,
+      uncommitted,
+      drafts: drafting.drafts.length > 0,
+      recent: recent
+        .filter((f) => f.path !== filePath)
+        .map((f) => ({ path: f.path, label: shortDir(f.path) ? `${f.name} — ${shortDir(f.path)}` : f.name })),
+    })
+  }, [prFile, uncommitted, drafting.drafts.length, recent, filePath])
+
+  // The desktop's shortcuts are the menu's; these are for the browser build, which has none.
+  useEffect(() => {
+    if (platform.menu) return
+    function onKeydown(e: KeyboardEvent) {
+      const mod = e.metaKey || e.ctrlKey
+      if (mod && e.key === 's') {
+        e.preventDefault()
+        void saveRef.current()
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === 'm') {
+        e.preventDefault()
+        toggleMarginRef.current()
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault()
+        changeDepthRef.current('brief')
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault()
+        toggleCardRef.current()
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault()
+        togglePaneRef.current()
+      }
+    }
+    window.addEventListener('keydown', onKeydown)
+    return () => window.removeEventListener('keydown', onKeydown)
+  }, [])
+
+
+  return (
+    <div className="grid h-full grid-rows-[auto_1fr]">
+      {/* The header names the file. On desktop every command is in the menu bar; the browser build keeps Open, Save, and Settings here. */}
+      <header className="flex min-w-0 items-center gap-2.5 overflow-hidden border-b border-line bg-panel px-3.5 py-2 text-[13px] whitespace-nowrap">
+        <Wordmark reading={status === 'thinking'} className="mr-1.5" />
+        {!platform.menu && (
+          <>
+            <button onClick={() => void open()}>Open</button>
+            <button onClick={() => void save()}>Save</button>
+          </>
+        )}
+        <span className="min-w-0 shrink truncate" title={prFile ? prFile.path : (filePath ?? fileName)}>
+          {fileName}
+          {dirty ? ' •' : ''}
+        </span>
+        {drafting.drafts.length > 0 && (
+          <span className="inline-flex shrink-0 items-stretch overflow-hidden rounded-md border border-line">
+            <span className="px-2 py-1">Draft {drafting.draft}</span>
+            <button
+              className={`inline-flex items-center gap-1 rounded-none border-0 border-l border-line px-2 hover:border-line hover:bg-wash ${drafting.pane.open ? 'bg-wash' : ''}`}
+              onClick={togglePane}
+              aria-pressed={drafting.pane.open}
+              aria-label={`Draft ${shownDraft?.n} beside this one`}
+              title={`${drafting.pane.open ? 'Put away' : 'Bring out'} Draft ${shownDraft?.n} beside this one (⌘⇧D)`}
+            >
+              <Columns2 size={13} strokeWidth={1.75} aria-hidden /> {shownDraft?.n}
+            </button>
+          </span>
+        )}
+        <span className="min-w-0 flex-1" />
+        {prFile && (
+          <button
+            className="inline-flex min-w-0 shrink items-center gap-1 border-transparent bg-transparent px-1 text-muted hover:border-line hover:text-fg"
+            onClick={() => void platform.openURL(prFile.url)}
+            title={`#${prFile.number} ${prFile.title} · open on GitHub`}
+          >
+            <GitPullRequest size={13} strokeWidth={1.75} className="shrink-0" aria-hidden />
+            <span className="truncate">
+              {prFile.owner}/{prFile.repo} · {prFile.branch}
+            </span>
+          </button>
+        )}
+        {prFile && uncommitted && (
+          <button
+            className="shrink-0 border-accent bg-accent text-white hover:border-accent-deep hover:bg-accent-deep"
+            onClick={() => setShowCommit(true)}
+            title={`Commit to ${prFile.branch} (⌘⇧C)`}
+          >
+            Commit
+          </button>
+        )}
+        {!platform.menu && (
+          <button
+            className="shrink-0 border-transparent bg-transparent p-1 text-muted hover:border-line hover:text-fg"
+            onClick={() => setShowSettings(true)}
+            aria-label="Settings"
+            title={`Settings · ${criticLabel}`}
+          >
+            <SettingsIcon size={15} strokeWidth={1.75} aria-hidden />
+          </button>
+        )}
+      </header>
+
+      <main className="grid min-h-0">
+        <div className="grid min-h-0 grid-rows-[auto_1fr]">
+          {(prNewer !== null || onDisk !== null) && (
+            <div>
+              {prNewer !== null && (
+                <div
+                  className="flex items-center gap-2.5 border-b border-line bg-accent-soft px-3.5 py-1.5 text-[13px]"
+                  role="status"
+                >
+                  <span className="min-w-0 flex-1 truncate">
+                    <strong>{fileName}</strong> changed on {prFile?.branch} since you pulled it, and you have edits here.
+                  </span>
+                  <button onClick={() => void takeBranchVersion(prNewer)} title="Replace the text here with the branch's version">
+                    Take theirs
+                  </button>
+                  <button onClick={() => void keepMine()} title="Keep the text here; the next commit replaces the branch's version">
+                    Keep mine
+                  </button>
+                </div>
+              )}
+              {onDisk !== null && (
+                <div
+                  className="flex items-center gap-2.5 border-b border-line bg-accent-soft px-3.5 py-1.5 text-[13px]"
+                  role="status"
+                >
+                  <span className="min-w-0 flex-1 truncate">
+                    <strong>{fileName}</strong> changed on disk while you have unsaved edits here.
+                  </span>
+                  <button onClick={reloadFromDisk} title="Replace the text here with the version on disk">
+                    Reload
+                  </button>
+                  <button onClick={() => setOnDisk(null)} title="Keep the text here; the next Save overwrites the disk">
+                    Keep mine
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+          {/* Always the second row: with no bar above it, it would land in the auto row and shrink to a short draft's height. */}
+          <div className="relative row-start-2 flex min-h-0" ref={mainBox}>
+          {shownDraft && drafting.pane.open && (paneNarrow ? (
+            <>
+              <button
+                className="flex h-full w-10 shrink-0 items-start justify-center rounded-none border-0 border-r border-line bg-panel pt-3 text-muted hover:border-0 hover:border-r hover:text-fg"
+                onClick={() => setPaneOver(true)}
+                title={`Draft ${shownDraft.n} (⌘⇧D puts it away)`}
+                aria-label={`Show Draft ${shownDraft.n}`}
+              >
+                <Columns2 size={15} strokeWidth={1.75} aria-hidden />
+              </button>
+              {paneOver && (
+                <div className="absolute inset-y-0 left-0 z-[4] w-1/2 border-r border-line shadow-lg" ref={paneOverlay}>
+                  {pane}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="h-full shrink-0" style={{ width: paneWidth }}>
+                {pane}
+              </div>
+              <div
+                className="w-1.5 shrink-0 cursor-col-resize border-x border-line bg-panel hover:bg-line"
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize the earlier draft"
+                onPointerDown={dragPane}
+              />
+            </>
+          ))}
+          <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden" style={{ '--stet-strip': `${strip}px`, ...(draftChosen ? { '--stet-measure': `${draftChosen}px` } : {}) } as React.CSSProperties} ref={editorBox}>
+            {/* Not until the last file has reopened, so an empty draft never flashes up before it. */}
+            {booted && <Editor
+              key={editorKey}
+              doc={initialDoc}
+              onReady={onReady}
+              onAsk={client && depth === 'shape' ? (quote) => askAboutPassage(drafting.draft, quote) : null}
+              onDocChange={() => {
+                setDirty(true)
+                if (latest.current.prFile) syncUncommitted()
+                loop.current?.touch()
+                touchPoint()
+                checkMoved()
+              }}
+              onNotesChange={setNotesState}
+              onPinClick={togglePin}
+              onLayout={() => {
+                if (bubblesOn.current || hereOn.current) setLayoutTick((t) => t + 1)
+              }}
+            />}
+            {edges &&
+              (['left', 'right'] as const).map((side) => (
+                <div
+                  key={side}
+                  className="group absolute inset-y-0 z-[2] flex w-3 -translate-x-1/2 cursor-col-resize justify-center"
+                  style={{ left: side === 'left' ? edges.left : edges.right }}
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label={`Resize the draft (${side} edge)`}
+                  title="Drag to widen the draft; double-click for the default"
+                  onPointerDown={(e) => dragDraft(e, side)}
+                  onDoubleClick={resetDraftWidth}
+                >
+                  <span className="w-px bg-transparent group-hover:bg-line-strong" />
+                </div>
+              ))}
+            {margin && (
+              <NoteMargin lines={margin.lines} left={margin.left} selectedId={selectedId} ctx={noteCtx} onOpen={togglePin} onClose={() => setSelectedId(null)} />
+            )}
+            <ReaderPill
+              notes={shownNotes(notesState)}
+              depth={depth}
+              onDepthChange={changeDepth}
+              pass={shownPass}
+              passes={passes}
+              cardOpen={cardOpen}
+              rewriting={drafting.drafts.length > 0 && passes.length === 1 && !!passes[0]!.unasked ? drafting.draft : null}
+              onToggleCard={toggleCard}
+              marginOpen={marginOpen}
+              onToggleMargin={toggleMargin}
+              reading={status === 'thinking'}
+              error={status === 'error' ? statusError : null}
+              hasBrief={hasBrief}
+              waitingForBrief={waitingForBrief}
+              lineRead={read.line === briefKey(brief)}
+              brief={brief}
+              onBriefChange={(b) => void onBriefChange(b)}
+              onBriefDone={finishBrief}
+              briefReady={client !== null && briefReview.reviewed === briefKey(brief) && briefReview.questions.length === 0}
+              briefQuestions={briefReview.questions}
+              reviewingBrief={reviewingBrief}
+              onDismissBriefQuestion={(q) => setBriefReview((r) => ({ ...r, questions: r.questions.filter((x) => x !== q) }))}
+              width={cardWidth}
+              onResize={dragCard}
+              shape={
+                    <ShapeCard
+                    passes={passes}
+                    activePass={activePass}
+                    face={cardFace}
+                    reading={status === 'thinking'}
+                    error={status === 'error' ? statusError : null}
+                    waitingForBrief={waitingForBrief}
+                    onWriteBrief={() => changeDepth('brief')}
+                    onReadWithoutBrief={readWithoutBriefNow}
+                    hereInSight={hereInSight}
+                    onShowWhere={showWhere}
+                    onOpenLetter={() => setCardFace('letter')}
+                    onOpenPoint={openPoint}
+                    onPointStatus={setPointStatus}
+                    ctx={noteCtx}
+                    checking={checking !== null && checking === shownPass.current}
+                    opening={openingIds}
+                    onSend={(id, text) => void talkPoint(id, 'reply', text)}
+                    onCheck={(id) => void talkPoint(id, 'check')}
+                    onJump={jumpToSpot}
+                    onSelectPass={selectPass}
+                    onNewPass={startPass}
+                    onNewReview={startReview}
+                    onStartOver={() => startOver()}
+                    draft={drafting.draft}
+                    earlier={drafting.drafts}
+                    onStartDraft={startDraft}
+                    answers={drafting.answers}
+                    compareWith={drafting.drafts.length ? drafting.drafts.at(-1)!.n : null}
+                    moved={moved}
+                    comparing={comparing}
+                    compareError={compareError}
+                    onCompare={() => void compareNow()}
+                    onStepToLine={() => changeDepth('line')}
+                    onAddPoint={addPoint}
+                    rescoring={rescoring === activePass}
+                    about={askAbout}
+                    onClearAbout={() => setAskAbout(null)}
+                    onAskPiece={(text, about) => {
+                      setAskAbout(null)
+                      void discuss(pieceKey(activePass), null, text, about ?? undefined)
+                    }}
+                  />
+              }
+              onReread={rereadNow}
+            />
+          </div>
+          </div>
+        </div>
+      </main>
+
+      {showOpenPr && <OpenPrDialog onOpen={openPr} onClose={() => setShowOpenPr(false)} />}
+      {showCommit && prFile && <CommitDialog file={prFile} onCommit={commitPr} onClose={() => setShowCommit(false)} />}
+      {showSettings && settings && (
+        <SettingsPage
+          settings={settings}
+          apiKey={apiKey}
+          onSave={(s, k) => void onSaveSettings(s, k)}
+          onClose={() => setShowSettings(false)}
+          fileName={fileHandle.current === null ? null : fileName}
+          onResetFile={() => {
+            startOver(true)
+            setShowSettings(false)
+          }}
+        />
+      )}
+    </div>
+  )
+}

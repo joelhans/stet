@@ -1,0 +1,55 @@
+# The checks every change to main must pass: type checks, tests, the
+# frontend and website builds, and the Rust shell (check, clippy, tests). A few minutes
+# on Linux. Desktop (every push to main) and Release (before it tags)
+# both call this, so a release can only be cut from a commit that passes.
+name: Checks
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to check; empty for the caller's ref
+        type: string
+        required: false
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm test
+      - run: pnpm --filter @stet/app build
+      - run: pnpm --filter @stet/site build
+
+  rust:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/app/src-tauri
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/app/src-tauri
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev
+      # tauri::generate_context! embeds frontendDist (../dist); an empty
+      # folder is enough to compile without building the frontend here.
+      - run: mkdir -p ../dist
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked

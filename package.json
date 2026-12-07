@@ -1,0 +1,16 @@
+{
+  "name": "stet",
+  "private": true,
+  "license": "MIT",
+  "packageManager": "pnpm@12.0.0",
+  "scripts": {
+    "dev": "pnpm --filter @stet/app dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "check": "pnpm -r check"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3",
+    "vitest": "^5.0.5"
+  }
+}

@@ -1,0 +1,29 @@
+---
+import '../styles/site.css'
+
+interface Props {
+  title?: string
+  description?: string
+}
+const {
+  title = 'Stet — a reader, not a writer',
+  description = 'A writing tool where AI critiques and questions but never writes.',
+} = Astro.props
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="preload" href="/fonts/Manrope.ttf" as="font" type="font/ttf" crossorigin />
+  </head>
+  <body class="min-h-dvh">
+    <slot />
+  </body>
+</html>

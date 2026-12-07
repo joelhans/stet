@@ -1,0 +1,68 @@
+# One click from the Actions tab: set the app's version, commit it to main,
+# tag it, create its draft GitHub release, and start the desktop builds for
+# that tag, which put the installers on that draft to publish by hand.
+#
+# A tag pushed with GITHUB_TOKEN does not start other workflows, so this
+# starts the Desktop workflow by hand (workflow_dispatch is the exception
+# GitHub allows), from main with the tag as input. The builds cost about an hour of Actions credit.
+#
+# Nothing is tagged until the checks (checks.yml) pass on the exact commit
+# the release starts from. The release commit is pushed on top of that
+# commit, so if main moved on meanwhile the push fails and nothing is tagged;
+# run it again.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, without the v (e.g. 0.3.0)
+        required: true
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  checks:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/checks.yml
+
+  release:
+    needs: checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Set the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a version: $VERSION"; exit 1; }
+          git ls-remote --exit-code --tags origin "v$VERSION" && { echo "v$VERSION already exists"; exit 1; }
+          sed -i "0,/\"version\": \"[^\"]*\"/s//\"version\": \"$VERSION\"/" apps/app/src-tauri/tauri.conf.json
+          sed -i "0,/^version = \"[^\"]*\"/s//version = \"$VERSION\"/" apps/app/src-tauri/Cargo.toml
+          # The app's own entry in the lockfile: the version line right after `name = "stet"`.
+          sed -i "/^name = \"stet\"$/{n;s/^version = \"[^\"]*\"/version = \"$VERSION\"/}" apps/app/src-tauri/Cargo.lock
+          git diff --stat
+      - name: Commit, tag, and push
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Release v$VERSION"
+          git tag "v$VERSION"
+          git push --atomic origin HEAD:main "v$VERSION"
+      # One draft before the builds start: each build job would otherwise find
+      # none and create its own, and the installers split across duplicates.
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: gh release create "v$VERSION" --verify-tag --draft --prerelease --title "Stet v$VERSION" --notes ""
+      - name: Build the installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run desktop.yml --ref main -f tag="v${{ inputs.version }}"

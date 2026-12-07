@@ -1,0 +1,27 @@
+---
+// The first row of the app's reader dock (apps/app/src/lib/ReaderPill.tsx):
+// Brief · Shape with the score and where you are · Line, then Read again and
+// the chevron. A drawing, not the component.
+interface Props {
+  score: number
+  /** The dot that fills in when a point closes; the hero animates it. */
+  rise?: number
+  label: string
+}
+const { score, rise, label } = Astro.props
+const chevron = 'm9 18 6-6-6-6'
+---
+
+<div class="flex items-center gap-2 border-b border-line px-4 py-2.5 text-[12px] text-muted">
+  <span>Brief</span>
+  <svg viewBox="0 0 24 24" class="size-3 shrink-0 text-line-strong" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d={chevron}></path></svg>
+  <span class="font-semibold text-fg">Shape</span>
+  <span class="flex gap-1">
+    {[1, 2, 3, 4, 5].map((n) => <span class={`block size-2.5 rounded-full ${n === rise ? 'rise bg-accent' : n <= score ? 'bg-accent' : 'bg-line'}`} />)}
+  </span>
+  <span class="whitespace-nowrap">{label}</span>
+  <svg viewBox="0 0 24 24" class="size-3 shrink-0 text-line-strong" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d={chevron}></path></svg>
+  <span>Line</span>
+  <span class="flex-1"></span>
+  <svg viewBox="0 0 24 24" class="size-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"></path></svg>
+</div>

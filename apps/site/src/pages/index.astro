@@ -1,0 +1,211 @@
+---
+// Scaffold copy, drawn from what the app does today and PR #11 (drafts).
+// The structure: hero (a Shape point worked), the three steps with Shape
+// the big one, someone else's review, drafts, the promise, shortcuts,
+// download.
+import Base from '../layouts/Base.astro'
+import Wordmark from '../components/Wordmark.astro'
+import HeroDraft from '../components/HeroDraft.astro'
+import Nav from '../components/Nav.astro'
+import ShapeLetter from '../components/ShapeLetter.astro'
+import ReviewSplit from '../components/ReviewSplit.astro'
+import DraftsCompare from '../components/DraftsCompare.astro'
+import { repo, release, version, downloads } from '../lib/links'
+
+// The app's native menus (apps/app/src/platform/tauriMenu.ts), the ones a
+// writer reaches for. Ctrl stands in for ⌘ on Windows and Linux.
+const shortcuts = [
+  ['Open a file', ['⌘', 'O']],
+  ['Open a Markdown file from a pull request', ['⌘', '⇧', 'O']],
+  ['Open the brief', ['⌘', '⇧', 'B']],
+  ['Show or hide the reader card', ['⌘', '⇧', 'L']],
+  ['Show every note in the margin', ['⌘', '⇧', 'M']],
+  ['Show or hide the earlier draft', ['⌘', '⇧', 'D']],
+  ['Read again', ['⌘', 'R']],
+  ['Find and replace', ['⌘', 'F']],
+  ['Settings', ['⌘', ',']],
+] as const
+
+const also = [
+  {
+    title: 'It looks things up',
+    body: 'When a reply rests on a fact, Stet checks it in the folders, GitHub repos and MCP servers you choose, and folds its sources under one line. With the Claude Code login.',
+  },
+  {
+    title: 'Light or dark, your type',
+    body: 'A dark theme or one that follows your system. Set the draft\'s face, its size, and how wide a line runs; the interface stays out of the way.',
+  },
+  {
+    title: 'Posts that live in a pull request',
+    body: 'Open a Markdown file straight from a PR, edit it here, and commit it back to the branch, through the gh login you already have.',
+  },
+]
+
+const label = 'text-sm font-semibold text-accent-deep'
+---
+
+<Base>
+  <div class="relative isolate">
+    <div class="absolute inset-y-0 right-0 -z-10 w-[max(23.5rem,calc(50vw-10.75rem))] border-l border-line bg-wash max-lg:hidden"></div>
+    <Nav />
+    <HeroDraft />
+  </div>
+
+  <main>
+    <section id="how" class="mx-auto max-w-6xl px-6 py-24">
+      <h2 class="text-4xl md:text-6xl">Edited the way an editor works.</h2>
+      <p class="mt-6 max-w-2xl text-lg text-muted">
+        Three steps, in order: what the piece is for, then the big picture, then the sentences. Stet reads only when you ask it to.
+      </p>
+
+      <div class="mt-16 grid items-start gap-12 lg:grid-cols-[1fr_22rem]">
+        <div>
+          <span class={label}>1 · Brief</span>
+          <h3 class="mt-3 text-2xl">Say what the piece is for.</h3>
+          <p class="mt-3 max-w-xl text-muted">
+            Why it exists, who it's for, what they'll do when they finish. Stet asks about the brief before it reads a word of the
+            draft, and judges everything after against it.
+          </p>
+
+          <span class={`mt-14 block ${label}`}>2 · Shape</span>
+          <h3 class="mt-3 text-2xl">A letter, then one point at a time.</h3>
+          <p class="mt-3 max-w-xl text-muted">
+            Stet reads the whole piece and writes back: a score out of five, what works, and up to four points in the order to work
+            them. Open a point and it marks the passage. Change it and Stet says what the change did well and what's left. When the
+            passage works, it marks the point done and scores the draft again.
+          </p>
+          <p class="mt-3 max-w-xl text-muted">
+            Once every point is done, Stet says what still keeps the score where it is, and you can work on that next.
+          </p>
+          <p class="mt-3 max-w-xl text-muted">Ask for a pass with a focus of your own, like honesty or pace, and it reads for that.</p>
+
+          <span class={`mt-14 block ${label}`}>3 · Line</span>
+          <h3 class="mt-3 text-2xl">Then the sentences.</h3>
+          <p class="mt-3 max-w-xl text-muted">
+            Notes on clarity and copy arrive as pins beside the lines they're about. Edit the line and Stet follows up on that note.
+            Nothing is closed until you or Stet says it's done.
+          </p>
+        </div>
+        <div class="lg:sticky lg:top-8">
+          <ShapeLetter />
+        </div>
+      </div>
+    </section>
+
+    <section id="reviews" class="border-y border-line bg-wash">
+      <div class="mx-auto max-w-6xl px-6 py-24">
+        <span class={label}>Other people's feedback</span>
+        <h2 class="mt-4 max-w-3xl text-4xl md:text-6xl">Bring someone else's review.</h2>
+        <p class="mt-6 max-w-2xl text-lg text-muted">
+          Paste what your editor or a colleague said. Stet splits it into their points, in their order, and finds where each one
+          lands in the draft. It doesn't judge the feedback or add its own. Then you work their points the same way, one at a time.
+        </p>
+        <div class="mt-14"><ReviewSplit /></div>
+      </div>
+    </section>
+
+    <section id="drafts" class="mx-auto max-w-6xl px-6 py-24">
+      <span class={label}>Drafts</span>
+      <h2 class="mt-4 max-w-3xl text-4xl md:text-6xl">When it needs a new draft.</h2>
+      <p class="mt-6 max-w-2xl text-lg text-muted">
+        Some feedback doesn't ask for fixes in four places. It asks for a different telling. Stet says so, and lets you start
+        Draft 2, from Draft 1's text or a blank page, with Draft 1 kept beside you, read only, while you rewrite in your own
+        words.
+      </p>
+      <p class="mt-8 inline-flex max-w-2xl items-start gap-3 rounded-xl border border-line bg-panel px-4 py-3 text-[15px]">
+        <span class="mt-1.5 flex shrink-0 gap-[3px]" aria-hidden="true">{[0, 1, 2, 3].map(() => <span class="size-[4px] rounded-full bg-accent" />)}</span>
+        <span>Theo is asking for a new telling, not fixes in four places. <span class="text-muted">Start draft 2 against Theo's review?</span></span>
+      </p>
+      <div class="mt-12"><DraftsCompare /></div>
+      <p class="mt-8 max-w-2xl text-muted">
+        Then Stet reads the new draft against the old one and the feedback it answers: both scores, each ask marked met, partly
+        or not yet, what the old draft did better, and what's new. Those become points, worked like any others.
+      </p>
+      <p class="mt-3 max-w-2xl text-muted">
+        Before that, talk the rewrite through. Select a passage in either draft and ask Stet about it: what to carry over, what
+        the feedback really asked for.
+      </p>
+    </section>
+
+    <section class="grain bg-ink text-bg">
+      <div class="mx-auto max-w-6xl px-6 py-28">
+        <p class="text-sm font-semibold tracking-wide text-accent-soft uppercase">The promise</p>
+        <h2 class="mt-6 max-w-4xl text-4xl md:text-6xl">There is no button that puts its words in your draft.</h2>
+        <p class="mt-6 max-w-2xl text-lg text-bg/70">
+          Not hidden, not in a menu, not behind a setting. Its letters, points and notes say what a reader runs into and the
+          move to try, never the words. It keeps your earlier drafts and never carries wording from one to the next. Ask it for an
+          example and it will give you one, in the conversation; the only way it reaches the page is if you type it.
+        </p>
+      </div>
+    </section>
+
+    <section class="mx-auto max-w-6xl px-6 pt-24">
+      <h2 class="text-4xl md:text-5xl">And a few more things.</h2>
+      <ul class="mt-12 grid gap-6 md:grid-cols-3">
+        {
+          also.map((a) => (
+            <li class="rounded-2xl border border-line bg-panel p-6">
+              <h3 class="text-xl">{a.title}</h3>
+              <p class="mt-3 text-muted">{a.body}</p>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <section id="shortcuts" class="mx-auto max-w-6xl px-6 py-24">
+      <h2 class="text-4xl md:text-5xl">On the keyboard.</h2>
+      <p class="mt-4 text-muted">Every command is in the menu bar too. On Windows and Linux, use Ctrl for ⌘.</p>
+      <dl class="mt-12 divide-y divide-line border-y border-line">
+        {
+          shortcuts.map(([label, keys]) => (
+            <div class="flex items-center justify-between py-4">
+              <dt>{label}</dt>
+              <dd class="flex gap-1">
+                {keys.map((k) => (
+                  <kbd class="min-w-7 rounded-md border border-line-strong bg-panel px-2 py-0.5 text-center font-sans text-sm">{k}</kbd>
+                ))}
+              </dd>
+            </div>
+          ))
+        }
+      </dl>
+    </section>
+
+    <section id="download" class="mx-auto max-w-6xl px-6 pb-32 text-center">
+      <h2 class="text-4xl md:text-6xl">Let it stand.</h2>
+      <p class="mx-auto mt-6 max-w-xl text-lg text-muted">A desktop app that reads with the Claude or Codex login you already have.</p>
+      <ul class="mx-auto mt-12 grid max-w-4xl gap-4 text-left md:grid-cols-3">
+        {
+          downloads.map((d) => (
+            <li class="rounded-2xl border border-line bg-panel p-6">
+              <p class="text-xl font-semibold">{d.os}</p>
+              <p class="mt-1 text-sm text-muted">{d.note}</p>
+              <div class="mt-5 flex flex-wrap gap-2">
+                {d.files.map((f, i) => (
+                  <a
+                    href={f.href}
+                    class={`rounded-full px-4 py-2 text-sm font-medium ${i === 0 ? 'bg-ink text-bg hover:bg-fg' : 'border border-line-strong hover:bg-wash'}`}
+                  >
+                    {f.label}
+                  </a>
+                ))}
+              </div>
+            </li>
+          ))
+        }
+      </ul>
+      <p class="mt-6 text-sm text-muted">
+        Version {version} · <a href={release} class="underline underline-offset-4 hover:text-fg">Release notes</a> · Unsigned for
+        now: on macOS, right-click Stet and choose Open the first time.
+      </p>
+    </section>
+  </main>
+
+  <footer class="border-t border-line">
+    <div class="mx-auto flex max-w-6xl items-center justify-between px-6 py-8 text-sm text-muted">
+      <Wordmark />
+      <a href={repo} class="hover:text-fg">github.com/joelhans/stet</a>
+    </div>
+  </footer>
+</Base>

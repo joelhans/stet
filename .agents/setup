@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Prepares an Amp orb: the workspace's node_modules, enough for `pnpm check`, `pnpm test` and
+# `pnpm dev`. The Tauri desktop build (Rust, WebKitGTK) is left out: it is
+# slow to install and the orb cannot use the claude/codex CLIs it spawns.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+step() {
+  local name=$1 start=$SECONDS
+  shift
+  echo "==> $name"
+  "$@"
+  echo "    $name took $((SECONDS - start))s"
+}
+
+node_major=$(node -p 'process.versions.node.split(".")[0]')
+if ((node_major < 26)); then
+  echo "Node $node_major found; CI uses Node 26." >&2
+  exit 1
+fi
+
+# pnpm switches itself to the version in package.json's packageManager.
+step "pnpm install" pnpm install --frozen-lockfile

@@ -1,0 +1,15 @@
+---
+// The app's logo (apps/app/src/lib/Wordmark.tsx): "stet" over four dots.
+interface Props {
+  reading?: boolean
+  class?: string
+}
+const { reading = false, class: className = '' } = Astro.props
+---
+
+<span class={`inline-flex flex-col items-center leading-none select-none ${className}`} aria-label="Stet">
+  <span class="text-[19px] font-semibold tracking-[-0.01em]" aria-hidden="true">stet</span>
+  <span data-dots class={`mt-[3px] flex gap-[3px] ${reading ? 'stet-dots-reading' : ''}`} aria-hidden="true">
+    {[0, 1, 2, 3].map((i) => <span class="size-[4px] rounded-full bg-accent" style={`animation-delay:${i * 160}ms`} />)}
+  </span>
+</span>

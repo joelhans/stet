@@ -1,0 +1,236 @@
+---
+// The hero is a draft being worked at Shape. The writer types a headline,
+// Stet opens a point about it in the Shape card and marks the passage with
+// the brace, the writer edits the line at the caret, Stet reads the change,
+// marks the point done, and the score rises a dot. Every word is typed by
+// the writer: Stet's part is the card, never the text.
+//
+// The markup is the finished state, so without JavaScript, or with reduced
+// motion, the page shows the end of the story. The script runs inline so it
+// resets the line before the first paint.
+import { platforms } from '../lib/links'
+import DockRow from './DockRow.astro'
+
+const final = 'It reads your draft and never writes a word of it.'
+const check = 'M20 6 9 17l-5-5'
+---
+
+<section data-hero class="relative mx-auto grid max-w-6xl gap-x-16 px-6 pt-20 pb-28 lg:grid-cols-[1fr_22rem]">
+  <div>
+    <div class="min-h-[3.15em] text-6xl leading-[1.05] md:text-[5rem]">
+    <h1 class="relative">
+      <span class="sr-only">{final}</span>
+      <span data-line aria-hidden="true" class="block"
+        ><span data-seg="a">It </span><span data-seg="b">reads your draft and </span><span data-seg="c"
+          >never writes a word of it.</span
+        ><span data-caret class="caret"></span></span
+      >
+      <!-- The reading brace, mirrored so its cusp and "here" face the card, as in the app. -->
+      <span data-brace class="brace absolute inset-y-1 left-[calc(100%+0.75rem)] flex w-8 items-center text-accent max-lg:hidden" aria-hidden="true">
+        <svg class="h-full w-2.5" viewBox="0 0 10 100" preserveAspectRatio="none" fill="none">
+          <path d="M0 1 Q5 1 5 8 L5 42 Q5 50 10 50 Q5 50 5 58 L5 92 Q5 99 0 99" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"></path>
+        </svg>
+        <span class="ml-1 text-[11px] font-medium tracking-normal">here</span>
+      </span>
+    </h1>
+    </div>
+    <p class="mt-6 max-w-lg text-lg text-muted">
+      Stet is a writing tool where AI critiques and questions. Wording reaches your draft one way: your keyboard.
+    </p>
+    <div class="mt-10 flex flex-wrap gap-3">
+      <a href="#download" class="rounded-full bg-ink px-6 py-3 font-medium text-bg hover:bg-fg">Download for desktop</a>
+      <a href="#how" class="rounded-full border border-line-strong px-6 py-3 font-medium hover:bg-wash">See how it reads</a>
+    </div>
+    <p class="mt-4 text-sm text-muted">{platforms}</p>
+  </div>
+
+  <div class="max-lg:mt-14" aria-hidden="true">
+    <div class="card overflow-hidden rounded-xl border border-line bg-panel text-[13px] shadow-[0_18px_40px_-18px_rgb(31_29_26/0.3)]">
+      <DockRow score={3} rise={4} label="Point 1 of 2" />
+      <div class="p-4 pt-3">
+      <p class="inline-flex items-center gap-1 text-[12px] text-muted">
+        Pass 1 · Editorial read
+        <svg viewBox="0 0 24 24" class="size-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></svg>
+      </p>
+      <div class="mt-2 flex gap-1">
+        <span class="seg-now h-[3px] flex-1 rounded-full bg-done"></span>
+        <span class="h-[3px] flex-1 rounded-full bg-line"></span>
+      </div>
+
+      <p class="mt-3 mb-0 text-[14px] leading-[1.4] font-semibold">
+        <svg data-show="done" viewBox="0 0 24 24" class="mr-1 inline size-3.5 align-[-2px] text-done" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d={check}></path></svg>
+        Say what it does before what it won't.
+      </p>
+
+      <ol class="mt-2.5 grid gap-1.5">
+        <li data-show="opening" class="flex items-center gap-2 rounded-lg bg-bubble px-3 py-2.5">
+          <span class="stet-dots-reading flex gap-[3px]">{[0, 1, 2, 3].map((i) => <span class="size-[4px] rounded-full bg-accent" style={`animation-delay:${i * 160}ms`} />)}</span>
+        </li>
+        <li data-show="open checking done" class="rounded-lg bg-bubble px-3 py-2 leading-[1.5]">
+          A reader meets “never writes” before they know what Stet is for, so the first thing they learn is what it won't do.
+          <span class="mt-1.5 flex gap-[3px]">{[0, 1, 2, 3].map(() => <span class="size-[4px] rounded-full bg-accent" />)}</span>
+        </li>
+        <li data-show="checking" class="flex items-center gap-2 rounded-lg bg-bubble px-3 py-2.5 text-muted">
+          <span class="stet-dots-reading flex gap-[3px]">{[0, 1, 2, 3].map((i) => <span class="size-[4px] rounded-full bg-accent" style={`animation-delay:${i * 160}ms`} />)}</span>
+          Reading your change…
+        </li>
+        <li data-show="done" class="rounded-lg bg-bubble px-3 py-2 leading-[1.5]">
+          Now the offer comes first, and “never” reads as the promise it is.
+          <span class="mt-1.5 flex gap-[3px]">{[0, 1, 2, 3].map(() => <span class="size-[4px] rounded-full bg-accent" />)}</span>
+        </li>
+        <li data-show="done" class="inline-flex items-center gap-1 text-[12px] text-done">
+          <svg viewBox="0 0 24 24" class="size-3" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d={check}></path></svg>
+          Stet marked as Done
+        </li>
+      </ol>
+
+      <div data-show="open">
+        <p class="mt-2.5 mb-0 text-[12px] text-muted"><span class="underline underline-offset-2">Check now</span></p>
+        <div class="mt-3 flex h-16 items-end justify-between rounded-lg border border-line px-2.5 py-2 text-muted">
+          <span class="self-start">Ask Stet, or say what you changed…</span>
+          <span class="grid size-6 shrink-0 place-items-center rounded-full bg-wash text-line-strong">
+            <svg viewBox="0 0 24 24" class="size-3.5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"></path></svg>
+          </span>
+        </div>
+      </div>
+      <span data-show="done" class="mt-3 inline-flex items-center gap-1 rounded-md bg-done px-2.5 py-1 text-white">
+        Next point
+        <svg viewBox="0 0 24 24" class="size-3" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"></path></svg>
+      </span>
+      </div>
+    </div>
+    <button data-replay data-show="done" type="button" class="mt-3 border-0 bg-transparent p-0 text-xs text-muted underline underline-offset-4 hover:text-fg">
+      Play it again
+    </button>
+  </div>
+</section>
+
+<script is:inline>
+  ;(() => {
+    const root = document.querySelector('[data-hero]')
+    if (!root || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const seg = Object.fromEntries([...root.querySelectorAll('[data-seg]')].map((el) => [el.dataset.seg, el]))
+    const text = Object.fromEntries(Object.entries(seg).map(([k, el]) => [k, el.textContent]))
+    const caret = root.querySelector('[data-caret]')
+    const dots = () => document.querySelector('header [data-dots]')
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+    const set = (state) => root.setAttribute('data-state', state)
+    const reading = (on) => dots()?.classList.toggle('stet-dots-reading', on)
+    let run = 0
+
+    async function type(key, id) {
+      seg[key].after(caret)
+      caret.classList.add('typing')
+      for (const ch of text[key]) {
+        if (id !== run) return
+        seg[key].textContent += ch
+        await sleep(28 + Math.random() * 42)
+      }
+      caret.classList.remove('typing')
+    }
+
+    async function play() {
+      const id = ++run
+      for (const el of Object.values(seg)) el.textContent = ''
+      set('blank')
+      reading(false)
+      await sleep(350)
+      await type('a', id)
+      await type('c', id)
+      if (id !== run) return
+      // Stet opens the point: what the reader runs into, the first move.
+      await sleep(300)
+      set('opening')
+      reading(true)
+      await sleep(700)
+      if (id !== run) return
+      reading(false)
+      set('open')
+      await sleep(2200)
+      if (id !== run) return
+      // The writer changes the passage in hand, at the caret.
+      await type('b', id)
+      if (id !== run) return
+      await sleep(400)
+      set('checking')
+      reading(true)
+      await sleep(900)
+      if (id !== run) return
+      reading(false)
+      seg.c.after(caret)
+      set('done')
+    }
+
+    root.querySelector('[data-replay]').addEventListener('click', play)
+    play()
+  })()
+</script>
+
+<style>
+  .caret {
+    display: inline-block;
+    width: 0.06em;
+    height: 0.82em;
+    margin-left: 0.03em;
+    vertical-align: -0.06em;
+    background: var(--color-fg);
+    animation: blink 1.05s steps(1) infinite;
+  }
+  .caret:global(.typing) {
+    animation: none;
+  }
+  @keyframes blink {
+    50% {
+      opacity: 0;
+    }
+  }
+
+  /*
+   * data-show lists the states an element appears in. With no state (no
+   * script, reduced motion) the hero shows the end: the point done.
+   */
+  [data-hero]:not([data-state]) [data-show]:not([data-show~='done']),
+  [data-state='blank'] [data-show]:not([data-show~='blank']),
+  [data-state='opening'] [data-show]:not([data-show~='opening']),
+  [data-state='open'] [data-show]:not([data-show~='open']),
+  [data-state='checking'] [data-show]:not([data-show~='checking']),
+  [data-state='done'] [data-show]:not([data-show~='done']) {
+    display: none !important;
+  }
+
+  .card,
+  .brace {
+    transition:
+      opacity 300ms ease,
+      translate 300ms ease;
+  }
+  [data-state='blank'] :is(.card, .brace) {
+    opacity: 0;
+  }
+  [data-state='blank'] .card {
+    translate: 0.75rem 0;
+  }
+
+  /* Until Stet marks it done, the point is the one in hand and the fourth dot is empty. */
+  [data-state]:not([data-state='done']) .seg-now {
+    background: var(--color-accent);
+  }
+  [data-state]:not([data-state='done']) :global(.rise) {
+    background: var(--color-line);
+  }
+  [data-state='done'] :global(.rise) {
+    animation: stet-dot-fill 700ms ease-out;
+  }
+  @keyframes stet-dot-fill {
+    0% {
+      transform: scale(0.4);
+      background: var(--color-line);
+    }
+    55% {
+      transform: scale(1.5);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+</style>

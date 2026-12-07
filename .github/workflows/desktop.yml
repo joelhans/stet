@@ -1,0 +1,100 @@
+# Runs the checks (checks.yml) on every push to main that touches code. Builds
+# the desktop app for macOS (one universal binary for Apple silicon and
+# Intel), Windows, and Linux only on a `v*` tag, which publishes the
+# installers on a draft GitHub release, or when run by hand from the
+# Actions tab, which uploads them as workflow artifacts. The builds cost
+# about an hour of Actions credit per run (macOS minutes count ten times),
+# so they do not run on every push.
+#
+# macOS is one job on purpose: macos-latest runners are scarce, and two
+# queued macOS jobs were being cancelled before they started.
+#
+# Release (release.yml) starts the builds by hand with a `tag` input, from
+# main's copy of this file, so a fix here applies to an existing tag too.
+#
+# Builds are unsigned. On macOS, open an unsigned app the first time with
+# right-click → Open, or `xattr -dr com.apple.quarantine Stet.app`.
+name: Desktop
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Build this tag and put the installers on its draft release (e.g. v0.2.0); empty for artifacts only
+        required: false
+
+jobs:
+  check:
+    uses: ./.github/workflows/checks.yml
+    with:
+      ref: ${{ inputs.tag }}
+
+  build:
+    needs: check
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            name: macos
+            args: --target universal-apple-darwin
+          - platform: ubuntu-24.04
+            name: linux
+            args: ''
+          - platform: windows-latest
+            name: windows
+            args: ''
+    runs-on: ${{ matrix.platform }}
+    # Creating the draft release and uploading to it.
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/app/src-tauri
+      - if: matrix.platform == 'ubuntu-24.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev
+      - run: pnpm install --frozen-lockfile
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: apps/app
+          args: ${{ matrix.args }}
+          tagName: ${{ env.TAG }}
+          releaseName: ${{ env.TAG && format('Stet {0}', env.TAG) || '' }}
+          releaseDraft: true
+          prerelease: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stet-${{ matrix.name }}
+          path: |
+            apps/app/src-tauri/target/**/release/bundle/dmg/*.dmg
+            apps/app/src-tauri/target/**/release/bundle/macos/*.app.tar.gz
+            apps/app/src-tauri/target/**/release/bundle/msi/*.msi
+            apps/app/src-tauri/target/**/release/bundle/nsis/*.exe
+            apps/app/src-tauri/target/**/release/bundle/deb/*.deb
+            apps/app/src-tauri/target/**/release/bundle/appimage/*.AppImage
+          if-no-files-found: ignore

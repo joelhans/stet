@@ -1,0 +1,44 @@
+---
+// A person's feedback pasted whole, and the points Stet split it into, in
+// their order, each with the passage it lands on. Placeholder copy.
+const points = [
+  { text: 'Lead with the pager.', quote: 'It was the pager.' },
+  { text: 'Say who “we” is for someone outside the team.', quote: 'we moved every service' },
+  { text: 'Give the ending somewhere to land.', quote: 'and all we could do was wait' },
+]
+---
+
+<div class="grid gap-4 md:grid-cols-2" aria-hidden="true">
+  <div class="self-start rounded-xl border border-line bg-panel p-5 text-[14px]">
+    <p class="text-[11px] font-semibold tracking-wide text-muted uppercase">Dana wrote</p>
+    <p class="mt-3 border-l-2 border-line pl-3 leading-[1.6] text-muted">
+      Love the pager bit, honestly I'd lead with it. The savings stuff reads like a sales deck. Also not sure who “we” is if
+      you're not on the team? And the ending kind of just stops.
+    </p>
+  </div>
+
+  <div class="rounded-xl border border-line bg-panel p-5 text-[13px] shadow-[0_18px_40px_-18px_rgb(31_29_26/0.3)]">
+    <div class="flex items-center gap-2 text-[12px] text-muted">
+      <svg viewBox="0 0 24 24" class="size-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+        ><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg
+      >
+      Dana · Point 1 of 3
+    </div>
+    <p class="mt-4 mb-1 text-[11px] font-semibold tracking-wide text-muted uppercase">Dana’s points, in order</p>
+    <ol class="grid gap-3">
+      {
+        points.map((p, i) => (
+          <li class="grid grid-cols-[1.25rem_1fr] leading-[1.45]">
+            <span class="font-semibold text-accent-deep">{i + 1}</span>
+            <span>
+              {p.text}
+              <span class="mt-1 block font-prose text-[12px] text-muted">
+                <span class="quoted">{p.quote}</span>
+              </span>
+            </span>
+          </li>
+        ))
+      }
+    </ol>
+  </div>
+</div>
