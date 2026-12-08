@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Point } from '@stet/core'
+import type { BriefField, Point } from '@stet/core'
 import { latestPlan, type DiscussionMessage, type Plan } from '@stet/ai'
 import { ArrowDown, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Columns2, Ellipsis, MessageCircle, FileText, Plus, RotateCcw, SkipForward, User, X } from 'lucide-react'
 import type { NoteContext } from './NoteCard.js'
@@ -54,10 +54,14 @@ export interface ShapeCardProps {
   /** The critic is reading now, and what went wrong on the last read, if anything. */
   reading: boolean
   error: { label: string; text: string } | null
-  /** A model is set up but waits for a brief before it reads. */
-  waitingForBrief: boolean
-  onWriteBrief: () => void
-  onReadWithoutBrief: () => void
+  /** A model is set up but the draft is too short yet to read for anything. */
+  waitingForDraft: boolean
+  /** Open the brief (the dock shows it until the writer says Done). */
+  onOpenBrief: () => void
+  /** The letter on screen was read against an earlier brief: the writer has answered since. */
+  briefChanged: boolean
+  /** Read the pass again, for a letter against the brief as it is now. */
+  onReread: () => void
   /** The passage the point is about is on screen (or there is none); otherwise the card offers to show it. */
   hereInSight: boolean
   onShowWhere: () => void
@@ -153,6 +157,15 @@ const VERDICT = {
   partly: { text: 'Partly', className: 'bg-wash text-caution' },
   not: { text: 'Not yet', className: 'bg-wash text-warn' },
 } as const
+
+const BRIEF_TAG: Record<BriefField, string> = { purpose: 'Purpose', audience: 'Audience', promise: 'Promise', flow: 'Flow' }
+
+/** A question about what the piece is for, tagged with the part of the brief it asks about. */
+const BriefTag = ({ field }: { field: BriefField }) => (
+  <span className="mr-1.5 inline-block rounded-full bg-accent-soft px-1.5 align-[1px] text-[11px] leading-[16px] font-normal whitespace-nowrap text-accent-deep">
+    Brief · {BRIEF_TAG[field]}
+  </span>
+)
 
 /** A point's state: a mint check once done, the accent ring on the one in hand, a gray ring otherwise. */
 const PointMark = ({ done, here }: { done: boolean; here: boolean }) => (
@@ -318,7 +331,7 @@ export function ShapeCard(p: ShapeCardProps) {
     if (body.current) body.current.scrollTop = 0
   }, [faceKey])
   /** The question is showing: a new pass, or the first pass, which waits to be asked once there is something to read against. */
-  const asking = !rewriting && (newFocus !== null || (!!pass.unasked && !p.waitingForBrief))
+  const asking = !rewriting && (newFocus !== null || !!pass.unasked)
   /** New pass reads for a focus (From Stet) or splits what someone else said (From someone else). */
   const [from, setFrom] = useState<'stet' | 'person' | 'talk'>('stet')
   const [who, setWho] = useState('')
@@ -494,6 +507,10 @@ export function ShapeCard(p: ShapeCardProps) {
           <Columns2 size={13} className="text-muted" aria-hidden="true" /> Compare with Draft {p.compareWith}
         </button>
       )}
+      <button className={menuItem} role="menuitem" onClick={pick(p.onOpenBrief)}>
+        <FileText size={13} className="text-muted" aria-hidden="true" /> The brief
+        <span className="ml-auto text-[11px] text-muted">⌘⇧B</span>
+      </button>
       {!pass.unasked && (
         <button className={menuItem} role="menuitem" onClick={pick(() => askDraft([pass.id]))}>
           <Columns2 size={13} className="text-muted" aria-hidden="true" /> Start draft {p.draft + 1}…
@@ -552,8 +569,17 @@ export function ShapeCard(p: ShapeCardProps) {
               aria-label={`Point ${i + 1}: ${x.text}`}
               title={x.text}
             >
+              {/* A question about the brief is dashed until it is answered or done, so the draft's own points read apart from it. */}
               <span
-                className={`absolute inset-x-0 top-[5px] h-[3px] rounded-full ${x.status === 'done' ? 'bg-done' : onPoint && x.id === point.id ? 'bg-accent' : 'bg-line group-hover:bg-line-strong'}`}
+                className={`absolute inset-x-0 top-[5px] h-[3px] rounded-full ${
+                  x.status === 'done'
+                    ? 'bg-done'
+                    : onPoint && x.id === point.id
+                      ? 'bg-accent'
+                      : x.brief
+                        ? 'h-0 rounded-none border-t-[3px] border-dashed border-line group-hover:border-line-strong'
+                        : 'bg-line group-hover:bg-line-strong'
+                }`}
               />
             </button>
           ))}
@@ -876,7 +902,10 @@ export function ShapeCard(p: ShapeCardProps) {
           onClick={() => p.onOpenPoint(x.id)}
         >
           <PointMark done={x.status === 'done'} here={false} />
-          <span className={x.status === 'done' ? 'text-muted' : ''}>{x.text}</span>
+          <span className={x.status === 'done' ? 'text-muted' : ''}>
+            {x.brief && <BriefTag field={x.brief} />}
+            {x.text}
+          </span>
         </button>
       ))}
     </div>
@@ -906,7 +935,28 @@ export function ShapeCard(p: ShapeCardProps) {
       <p className="mt-3 mb-0 text-[14px] leading-[1.5]">{impression.summary}</p>
     </>
   ) : impression ? (
-    <p className="mt-3 mb-0 text-[14px] leading-[1.5]">{impression.summary}</p>
+    <>
+      <p className="mt-3 mb-0 text-[14px] leading-[1.5]">{impression.summary}</p>
+      {impression.readingFor && (
+        <p className="mt-2 mb-0 text-[12px] leading-[1.5] text-muted">
+          <button
+            className="cursor-pointer border-0 bg-transparent p-0 text-left text-muted hover:border-0 hover:text-fg"
+            onClick={p.onOpenBrief}
+            title="Stet's own reading. Open the brief to say it in your words."
+          >
+            Reading for: {impression.readingFor}
+          </button>
+          {p.briefChanged && (
+            <span className="block">
+              Read against an earlier brief ·{' '}
+              <button className={link} onClick={p.onReread}>
+                Read again
+              </button>
+            </span>
+          )}
+        </p>
+      )}
+    </>
   ) : null
   const rest = pass.source ? (
     <>
@@ -1163,21 +1213,32 @@ export function ShapeCard(p: ShapeCardProps) {
         Show me where
       </button>
     )
+    // A question about the brief is answered in the reply box or the brief; Check now reads a passage, so only when it has one.
+    const brief = pt.brief && (
+      <button className={link} onClick={p.onOpenBrief} title="Your answer can go in the brief too (⌘⇧B)">
+        Open the brief
+      </button>
+    )
     if (!p.ctx.canDiscuss) {
       return (
         <p className="mt-2.5 mb-0 text-[12px] leading-[1.5] text-muted">
           <button className={link} onClick={() => p.onPointStatus(pt.id, 'done')}>
             Mark done
           </button>
+          {brief && <> · {brief}</>}
           {where && <> · {where}</>}
         </p>
       )
     }
     return (
       <p className="mt-2.5 mb-0 text-[12px] leading-[1.5] text-muted">
-        <button className={link} onClick={() => p.onCheck(pt.id)} title="Stet reads the marked passage on its own when you pause after changing it">
-          Check now
-        </button>
+        {(!pt.brief || pt.spots.length > 0) && (
+          <button className={link} onClick={() => p.onCheck(pt.id)} title="Stet reads the marked passage on its own when you pause after changing it">
+            Check now
+          </button>
+        )}
+        {brief && pt.spots.length > 0 && ' · '}
+        {brief}
         {where && <> · {where}</>}
       </p>
     )
@@ -1187,6 +1248,7 @@ export function ShapeCard(p: ShapeCardProps) {
     <>
       <p className="mt-3 mb-0 text-[14px] leading-[1.4] font-semibold">
         {point.status === 'done' && <Check size={13} strokeWidth={3} className="mr-1 inline align-[-1px] text-done" aria-label="Done" />}
+        {point.brief && <BriefTag field={point.brief} />}
         {point.text}
       </p>
       {(talk.length > 0 || waiting) && (
@@ -1226,7 +1288,7 @@ export function ShapeCard(p: ShapeCardProps) {
               <Composer
                 value={reply}
                 onChange={setReply}
-                placeholder={suggestion?.choices ? 'Or answer in your own words…' : 'Ask Stet, or say what you changed…'}
+                placeholder={suggestion?.choices ? 'Or answer in your own words…' : point.brief ? 'Answer in your own words, or say what you changed…' : 'Ask Stet, or say what you changed…'}
                 disabled={waiting}
                 onSend={() => send(reply)}
               />
@@ -1317,7 +1379,7 @@ export function ShapeCard(p: ShapeCardProps) {
               </p>
             ))}
             <span>
-              <button onClick={p.onWriteBrief} title="Open the brief (⌘⇧B)">
+              <button onClick={p.onOpenBrief} title="Open the brief (⌘⇧B)">
                 Open the brief
               </button>
             </span>
@@ -1434,7 +1496,7 @@ export function ShapeCard(p: ShapeCardProps) {
     </div>
   )
 
-  const showLetter = !p.waitingForBrief || !!impression || !!pass.source
+  const showLetter = !p.waitingForDraft || !!impression || !!pass.source
   const face = lookingFace ? lookingFace : startingDraft ? startingDraft : rewritingFace ? rewritingFace : asking ? question : onPoint ? pointFace : showLetter ? letter : null
   /** The letter and the rewriting face carry the conversation about the piece under them. */
   const talks = !lookingFace && !startingDraft && (!!rewritingFace || (!asking && !onPoint && showLetter))
@@ -1485,18 +1547,10 @@ export function ShapeCard(p: ShapeCardProps) {
           </span>
         </div>
       )}
-      {p.waitingForBrief && !impression && !pass.source && (
-        <div className="mt-3 grid gap-2 rounded-lg bg-accent-soft px-3 py-2.5" role="status">
-          <p className="m-0">Stet waits for a brief, so it knows what to read for.</p>
-          <span className="flex flex-wrap gap-1.5">
-            <button onClick={p.onWriteBrief} title="Open the brief (⌘⇧B)">
-              Write the brief
-            </button>
-            <button className={quiet} onClick={p.onReadWithoutBrief}>
-              Read without a brief
-            </button>
-          </span>
-        </div>
+      {p.waitingForDraft && !impression && !pass.source && !asking && (
+        <p className="mt-3 mb-0 leading-[1.5] text-muted" role="status">
+          Stet reads once there is a draft to read: a few paragraphs.
+        </p>
       )}
       {face}
       </div>

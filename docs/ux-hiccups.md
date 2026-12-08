@@ -20,13 +20,6 @@ judgment (those go in `wrong-notes.md`) and not new features (those go in
   sections (Model, House guide, Research), each with room for its
   explanation. See also "Claude only" in `feature-requests.md`.
 
-- **Answering the brief questions feels like busywork.** When the reader
-  questions the brief, the writer doesn't know how to respond and ends up
-  tweaking the brief just to satisfy the questions, not doing anything that
-  helps the piece. Expected: not sure yet. The brief step needs rethinking:
-  what the questions are for, and whether answering them should change the
-  brief, go in a reply, or just be something to think about before Shape.
-
 - **Nothing warns before the Claude login ends.** `claude -p` prints its
   ten-day warning to stderr, which Stet drops on a run that succeeds. Once
   the login has ended, the pill reads "Sign in again" with the one step

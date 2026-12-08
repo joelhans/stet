@@ -9,7 +9,6 @@ const session = (over: Partial<Session> = {}): Session => ({
   depth: 'line',
   passes: [pass('stet'), pass('theo')],
   activePass: 'theo',
-  briefReview: { reviewed: 'b', questions: [] },
   read: { line: 'b' },
   ...draftsOf({}),
   ...over,
@@ -32,7 +31,6 @@ describe('drafts', () => {
     expect(next.drafts[0]!.passes.map((p) => p.id)).toEqual(['stet', 'theo'])
     expect(next.drafts[0]!.discussions.n1).toHaveLength(1)
     expect(next).toMatchObject({ draft: 2, answers: ['theo'], notes: [], discussions: {}, read: {}, depth: 'shape', activePass: 'p', pane: { open: true, width: 400 } })
-    expect(next.briefReview.reviewed).toBe('b')
 
     const third = startDraft(next, { text: 'Draft two text', answers: ['p'], first: pass('q'), at: '2026-11-25T00:00:00Z' })
     expect(third.drafts.map((d) => [d.n, d.text, d.answers])).toEqual([

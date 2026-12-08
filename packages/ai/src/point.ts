@@ -1,4 +1,4 @@
-import { findQuote, offersWording, overTarget, wordCount, wordingOffered, type Brief, type Impression } from '@stet/core'
+import { findQuote, offersWording, overTarget, wordCount, wordingOffered, type Brief, type BriefField, type Impression } from '@stet/core'
 import type { JsonSchema, ModelClient } from './client.js'
 import { contextText, lookupRule, turnText, type DiscussionMessage } from './discuss.js'
 import { briefToText, lengthToText } from './prompts.js'
@@ -24,6 +24,15 @@ export interface PointSubject {
   from?: { name: string; said: string }
   /** Set when the point comes from comparing drafts and recalls the earlier one: its number, and the passages it recalls. */
   was?: { draft: number; quotes: string[] }
+  /** Set when the point is the reader's question about what the piece is for: the part of the brief it asks about. */
+  brief?: BriefField
+}
+
+const BRIEF_PART: Record<BriefField, string> = {
+  purpose: 'why the piece exists',
+  audience: 'who it is for',
+  promise: 'what the reader leaves with',
+  flow: 'the order it should take',
 }
 
 const POINT_RULES = `You are the reader who wrote the critique letter on a draft, now working through one of its points with the writer, one point at a time, like a good editor sitting beside them. You read on behalf of the intended audience.
@@ -84,7 +93,10 @@ export function pointContext(doc: string, brief: Brief | null, point: PointSubje
   const was = point.was?.quotes.length
     ? `\n\n## What Draft ${point.was.draft} had\n${point.was.quotes.map((q) => `"${q}"`).join('\n')}\nThe writer's earlier draft, beside them as they rewrite. Help them carry over what worked there in their new telling; never hand its words back as the fix.`
     : ''
-  return `${contextText({ doc, brief, note: null, point: point.text })}${reviewer}${was}\n\n## Where it bears\n${places}\n\n## This turn\n${WHY[why]}`
+  const about = point.brief
+    ? `\n\n## About the brief\nThis point is your question about ${BRIEF_PART[point.brief]}, which the draft leaves open. The writer settles it by answering you, or by making the draft say it. When a reply of theirs answers it, set done true and say in a sentence how that changes what you read for: their words become that part of the brief, so never restate them as yours. Never suggest an answer, and leave choices empty. When they would rather leave it open, accept that.`
+    : ''
+  return `${contextText({ doc, brief, note: null, point: point.text })}${reviewer}${was}${about}\n\n## Where it bears\n${places}\n\n## This turn\n${WHY[why]}`
 }
 
 /**
@@ -151,7 +163,8 @@ export async function pointTurn(
   // One suggestion at most, and an offered passage only when it is really in the draft. Choices are answers to the reader, never text for the draft.
   if (offer && findQuote(opts.doc, offer) !== null) msg.offer = offer
   else if (lookup && opts.canLookUp) msg.suggestLookup = lookup
-  else if (choices.length === 2) msg.choices = choices
+  // Choices on a question about the brief would put the reader's words in it.
+  else if (choices.length === 2 && !opts.point.brief) msg.choices = choices
   return msg
 }
 

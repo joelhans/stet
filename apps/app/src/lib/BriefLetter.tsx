@@ -1,40 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type TextareaHTMLAttributes } from 'react'
 import type { Brief } from '@stet/core'
-import type { BriefField, BriefQuestion } from '@stet/ai'
-import { Check, X } from 'lucide-react'
-import { Dots } from './Wordmark.js'
 
 export interface BriefLetterProps {
   brief: Brief
   onBriefChange: (brief: Brief) => void
-  /** "Looks good": the reader looks at the brief once; with no questions (or past them) the letter closes and the reader reads for Shape. */
+  /** Done: the brief goes away and the dock shows the step again. */
   onDone: () => void
-  /** The reader's questions, at most one per part, shown in the margin beside it. */
-  questions: BriefQuestion[]
-  /** The reader is reading the brief now. */
-  reviewing: boolean
-  /** The reader looked at the brief as it is and has nothing to ask. */
-  ready: boolean
-  onDismissQuestion: (q: BriefQuestion) => void
-}
-
-/** The reader's question in the letter's margin: plain gray, signed with the four dots. */
-function Aside({ q, onDismiss }: { q: BriefQuestion | undefined; onDismiss: (q: BriefQuestion) => void }) {
-  if (!q) return <span />
-  return (
-    <aside className="relative rounded-lg bg-bubble px-2.5 py-1.5 pr-6 text-[12px] leading-[1.4]">
-      <Dots label="Stet" className="mb-1 pt-0.5" />
-      {q.text}
-      <button
-        className="absolute top-1 right-1 border-0 bg-transparent p-1 text-muted hover:border-0 hover:text-fg"
-        onClick={() => onDismiss(q)}
-        title="Done with this question"
-        aria-label="Dismiss question"
-      >
-        <X size={12} aria-hidden="true" />
-      </button>
-    </aside>
-  )
 }
 
 /** A blank in the letter: one line that grows with what the writer types, never dragged. */
@@ -85,15 +56,13 @@ const sentence = 'grid gap-1 text-[14px] leading-[1.5]'
 /**
  * The brief as a short letter the writer finishes in their own words: why
  * the piece exists, who it is for, what they walk away with, and how it
- * flows, one beat per line. The blanks grow as the writer types. Nothing
- * here is ever filled in by the reader.
+ * flows, one beat per line. Nothing waits on it: Stet takes what is left
+ * open from the draft and asks, as a Shape point, only where the draft
+ * leaves it unclear; an answer that settles one lands here word for word.
+ * The blanks grow as the writer types. Nothing here is ever filled in by
+ * the reader.
  */
-export function BriefLetter({ brief, onBriefChange, onDone, questions, reviewing, ready, onDismissQuestion }: BriefLetterProps) {
-  // A margin for the reader's questions opens once it is reading or has asked something.
-  const margin = reviewing || questions.length > 0
-  // In the dock's width, a question sits under the part it is about.
-  const row = margin ? 'grid gap-1.5' : ''
-  const aside = (field: BriefField) => margin && <Aside q={questions.find((q) => q.field === field)} onDismiss={onDismissQuestion} />
+export function BriefLetter({ brief, onBriefChange, onDone }: BriefLetterProps) {
   // The beats keep the writer's empty lines while they type; they only snap
   // to the brief when it changed elsewhere, e.g. another file was opened.
   const flowKey = brief.flow.join('\n')
@@ -147,46 +116,32 @@ export function BriefLetter({ brief, onBriefChange, onDone, questions, reviewing
   return (
     <div className="px-4 pt-3.5 pb-4">
       <p className="m-0 text-[16px] leading-[1.3]">What is this piece for?</p>
-      <p className="mt-1 mb-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted">
-        The reader reads the draft against this. It asks about it; it never writes it.
-        {reviewing ? (
-          <span className="ml-auto inline-flex items-center gap-1.5">
-            <Dots reading label="Stet, reading the brief" /> reading your brief…
-          </span>
-        ) : (
-          ready && (
-            <span className="ml-auto inline-flex items-center gap-1 text-fg">
-              <Check size={13} strokeWidth={2.5} className="text-done" aria-hidden="true" /> Good enough to read against
-            </span>
-          )
-        )}
+      <p className="mt-1 mb-4 text-[12px] leading-[1.5] text-muted">
+        Optional. Stet takes what you leave blank from the draft, and asks when the draft leaves it unclear. It never writes here.
       </p>
 
       <div className="grid gap-2.5">
-        <div className={row}>
+        <div>
           <label className={sentence}>
             <span>This piece exists because</span>
             <Blank value={brief.purpose} placeholder="what changes once it is read" onChange={(e) => update({ purpose: e.currentTarget.value })} />
           </label>
-          {aside('purpose')}
         </div>
-        <div className={row}>
+        <div>
           <label className={sentence}>
             <span>It&rsquo;s for</span>
             <Blank value={brief.audience} placeholder="who, what they already know, what they are trying to do" onChange={(e) => update({ audience: e.currentTarget.value })} />
           </label>
-          {aside('audience')}
         </div>
-        <div className={row}>
+        <div>
           <label className={sentence}>
             <span>When they finish, they&rsquo;ll</span>
             <Blank value={brief.promise} placeholder="the one thing they walk away with" onChange={(e) => update({ promise: e.currentTarget.value })} />
           </label>
-          {aside('promise')}
         </div>
       </div>
 
-      <div className={`${row} mt-4`}>
+      <div className="mt-4">
         {/* A list gives the grid no usable baseline, so the label is set level with the first beat's text by hand. */}
         <div className={`${sentence} items-start`}>
           <p className="m-0">It should flow like this:</p>
@@ -212,13 +167,11 @@ export function BriefLetter({ brief, onBriefChange, onDone, questions, reviewing
             ))}
           </ol>
         </div>
-        {aside('flow')}
       </div>
 
-      <div className="mt-4 flex items-center justify-end gap-3">
-        {questions.length > 0 && !reviewing && <span className="text-[12px] text-muted">Answer in the brief, or go on as it is.</span>}
-        <button className="border-accent bg-accent px-3 text-white hover:border-accent hover:opacity-90" onClick={onDone} disabled={reviewing}>
-          {questions.length > 0 ? 'Read the draft' : 'Looks good'}
+      <div className="mt-4 flex items-center justify-end">
+        <button className="border-accent bg-accent px-3 text-white hover:border-accent hover:opacity-90" onClick={onDone}>
+          Done
         </button>
       </div>
     </div>

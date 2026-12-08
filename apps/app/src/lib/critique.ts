@@ -57,6 +57,8 @@ export function startCritiqueLoop(opts: {
   target: () => number | undefined
   /** At Shape, the points every pass has raised, so a new letter does not repeat them. */
   points: () => { text: string; status: 'open' | 'done' }[]
+  /** At Line, who the latest Shape letter read the piece as being for, for what the brief leaves open. */
+  readingFor: () => string | undefined
   /** House guidance for the reader, read fresh for each run; empty when there is none. */
   guide: () => Promise<string>
   idleMs: () => number
@@ -86,8 +88,6 @@ export function startCritiqueLoop(opts: {
     const brief = JSON.stringify(opts.brief())
     const critic = opts.critic(fresh)
     const depth = opts.depth()
-    // Brief is the writer's step; the reader reads nothing of the draft there.
-    if (depth === 'brief') return
     const pass = opts.pass()
     const focus = opts.focus()
     const target = opts.target()
@@ -149,7 +149,7 @@ export function startCritiqueLoop(opts: {
         opts.onReading(moved)
       }
 
-      for await (const drafts of critic.critique({ doc: prose, brief: opts.brief(), prior, points: depth === 'shape' ? opts.points() : [], fresh, depth, guide, focus, target, onImpression, onReading }, controller.signal)) {
+      for await (const drafts of critic.critique({ doc: prose, brief: opts.brief(), prior, points: depth === 'shape' ? opts.points() : [], fresh, depth, guide, focus, target, readingFor: depth === 'line' ? opts.readingFor() : undefined, onImpression, onReading }, controller.signal)) {
         if (controller.signal.aborted) return
         const previous = current()
         const anchored = anchorDrafts(opts.view.state.doc.toString(), drafts, previous)

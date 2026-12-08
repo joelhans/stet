@@ -103,10 +103,38 @@ describe('aiCritic', () => {
     expect(drafts.map((d) => d.quote).sort()).toEqual(['a0', 'b0', 'c0'])
   })
 
-  it('reads nothing at Brief', async () => {
-    const { client, calls } = fakeClient()
-    expect(await allDrafts(aiCritic(client), { doc: DOC, brief: null, prior: [], depth: 'brief' })).toEqual([])
-    expect(calls).toHaveLength(0)
+  it('leads with questions about the brief only where the draft leaves it open', async () => {
+    const client: ModelClient = {
+      generateJson: async () => ({
+        score: 3,
+        summary: 'Two pieces in one.',
+        works: [],
+        readingFor: ' Developers choosing a tunnel. ',
+        unclear: [
+          // The writer answered the audience and nothing in the draft disagrees: not asked again.
+          { field: 'audience', question: 'Who is this for?', quotes: [] },
+          // The answered purpose, with the draft quoted disagreeing: asked.
+          { field: 'purpose', question: 'The brief says trust, but this section sells features. Which is it?', quotes: ['b0 b1'] },
+          // A second question about the same part: dropped.
+          { field: 'purpose', question: 'Why does this exist?', quotes: [] },
+          // A suggested answer is wording the writer never wrote: dropped.
+          { field: 'promise', question: 'Should they leave "knowing exactly which controls stop abuse on ngrok"?', quotes: [] },
+          { field: 'flow', question: 'Is the incident the hook or the history?', quotes: ['not in the draft'] },
+        ],
+        points: [{ text: 'Open on the incident.', quotes: [] }],
+        label: '',
+      }),
+    }
+    const brief = { purpose: 'Readers trust us more.', audience: 'Developers.', promise: '', flow: [], updatedAt: '' }
+    let impression: Impression | null = null
+    await allDrafts(aiCritic(client), { doc: DOC, brief, prior: [], depth: 'shape', onImpression: (i) => (impression = i) })
+    expect(impression!.readingFor).toBe('Developers choosing a tunnel.')
+    expect(impression!.points).toEqual([
+      { text: 'The brief says trust, but this section sells features. Which is it?', quotes: ['b0 b1'], brief: 'purpose' },
+      // An open part may be asked about without a passage; one the draft does not have is dropped, the question kept.
+      { text: 'Is the incident the hook or the history?', quotes: [], brief: 'flow' },
+      { text: 'Open on the incident.', quotes: [] },
+    ])
   })
 
   it('gives each section read the whole draft with that section marked', async () => {

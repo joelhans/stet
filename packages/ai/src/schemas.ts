@@ -1,4 +1,4 @@
-import { MAX_POINTS, NOTE_KINDS, SEVERITIES, type Brief, type Depth, type Draft, type Impression, type LetterPoint } from '@stet/core'
+import { BRIEF_FIELDS, MAX_BRIEF_ASKS, MAX_POINTS, NOTE_KINDS, SEVERITIES, type Brief, type Depth, type Draft, type Impression, type LetterPoint } from '@stet/core'
 import type { JsonSchema } from './client.js'
 
 /** The notes the critic may return. Nothing in here can hold a rewrite of the piece. */
@@ -33,11 +33,30 @@ export const impressionSchema: JsonSchema = {
   schema: {
     type: 'object',
     additionalProperties: false,
-    required: ['score', 'summary', 'works', 'points', 'label'],
+    required: ['score', 'summary', 'works', 'readingFor', 'unclear', 'points', 'label'],
     properties: {
       score: { type: 'integer', minimum: 1, maximum: 5, description: 'The score out of five for what this read is judging.' },
       summary: { type: 'string', description: 'One sentence: the impression the piece leaves at this depth.' },
       works: { type: 'array', items: { type: 'string' }, description: 'What already works and should survive revision. Short specifics; may be empty.' },
+      readingFor: {
+        type: 'string',
+        description: 'Who you read the piece as being for and what they leave with, under twenty words, from the brief where the writer answered and the draft otherwise. Never wording for the draft.',
+      },
+      unclear: {
+        type: 'array',
+        maxItems: MAX_BRIEF_ASKS,
+        description: `Questions to the writer about what the piece is for, only where the draft leaves it open and your feedback depends on the answer. At most ${MAX_BRIEF_ASKS}; usually none.`,
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['field', 'question', 'quotes'],
+          properties: {
+            field: { type: 'string', enum: [...BRIEF_FIELDS] },
+            question: { type: 'string', description: 'One sentence to the writer, at most twenty-five words, saying what hangs on the answer. Never a suggested answer.' },
+            quotes: { type: 'array', items: { type: 'string' }, description: 'Verbatim passages of the draft that leave it open. May be empty.' },
+          },
+        },
+      },
       points: {
         type: 'array',
         maxItems: MAX_POINTS,
@@ -70,12 +89,30 @@ export function parseImpression(value: unknown, depth: Depth): Impression | null
   if (!o || !(score >= 1 && score <= 5) || typeof o.summary !== 'string' || o.summary.trim() === '') return null
   const strings = (v: unknown) => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string' && s.trim() !== '').map((s) => s.trim()) : [])
   const label = typeof o.label === 'string' ? o.label.trim() : ''
+  const readingFor = typeof o.readingFor === 'string' ? o.readingFor.trim() : ''
   const points = (Array.isArray(o.points) ? o.points : []).flatMap((p): LetterPoint[] => {
     const x = p as Record<string, unknown> | null
     const text = typeof x?.text === 'string' ? x.text.trim() : ''
     return text ? [{ text, quotes: strings(x!.quotes) }] : []
   })
-  return { depth, score: score as Impression['score'], summary: o.summary.trim(), works: strings(o.works), points: points.slice(0, MAX_POINTS), ...(label ? { label } : {}) }
+  // Questions about what the piece is for lead the points: the answer changes how the rest reads. One per part.
+  const asks = (Array.isArray(o.unclear) ? o.unclear : []).flatMap((q): LetterPoint[] => {
+    const x = q as Record<string, unknown> | null
+    const field = x?.field as LetterPoint['brief']
+    const text = typeof x?.question === 'string' ? x.question.trim() : ''
+    return field && BRIEF_FIELDS.includes(field) && text ? [{ text, quotes: strings(x!.quotes), brief: field }] : []
+  })
+  // The cap (MAX_BRIEF_ASKS) is the critic's, once it has dropped the questions it does not keep.
+  const unique = asks.filter((a, i) => asks.findIndex((b) => b.brief === a.brief) === i)
+  return {
+    depth,
+    score: score as Impression['score'],
+    summary: o.summary.trim(),
+    works: strings(o.works),
+    points: [...unique, ...points.slice(0, MAX_POINTS)],
+    ...(label ? { label } : {}),
+    ...(readingFor ? { readingFor } : {}),
+  }
 }
 
 export function parseDrafts(value: unknown): Draft[] {

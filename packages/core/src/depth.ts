@@ -1,30 +1,29 @@
+import type { BriefField } from './brief.js'
 import type { NoteKind } from './note.js'
 
 /**
  * The steps the writer takes with the reader, in the order an editor works.
- * Brief: settle what the piece is for; the reader questions the brief and
- * reads nothing of the draft. Shape: the big picture (why it exists, who it
- * serves, its order), directed by the writer. Line: the reader leads,
- * sentence by sentence, through clarity and copy. Each reading step raises
- * and shows only its own kinds of note, so stepping to Line puts the Shape
- * notes away and stepping back brings them out again.
+ * Shape: the big picture (why it exists, who it serves, its order), directed
+ * by the writer; the reader works out what the piece is for from the draft
+ * and asks only where the draft leaves it unclear. Line: the reader leads,
+ * sentence by sentence, through clarity and copy. Each step raises and shows
+ * only its own kinds of note, so stepping to Line puts the Shape notes away
+ * and stepping back brings them out again.
  */
-export const DEPTHS = ['brief', 'shape', 'line'] as const
+export const DEPTHS = ['shape', 'line'] as const
 export type Depth = (typeof DEPTHS)[number]
 
 export const DEPTH_LABEL: Record<Depth, string> = {
-  brief: 'Brief',
   shape: 'Shape',
   line: 'Line',
 }
 
 export const DEPTH_HINT: Record<Depth, string> = {
-  brief: 'Why the piece exists, who it is for, what it promises, and how it flows. The reader questions the brief, never writes it.',
   shape: 'The big picture: does it earn its place, does it serve the reader you named, does its order carry them?',
   line: 'Line by line: where the reader will misread or stall, and the slips a copy editor marks.',
 }
 
-/** The one step at which a kind of note is raised and shown. No kind belongs to Brief: its questions are about the brief, not the draft. */
+/** The one step at which a kind of note is raised and shown. */
 export const DEPTH_OF_KIND: Record<NoteKind, Depth> = {
   purpose: 'shape',
   audience: 'shape',
@@ -36,7 +35,6 @@ export const DEPTH_OF_KIND: Record<NoteKind, Depth> = {
 
 /** The kinds of note each step raises and shows. */
 export const KINDS_AT_DEPTH: Record<Depth, NoteKind[]> = {
-  brief: [],
   shape: ['purpose', 'audience', 'flow', 'question'],
   line: ['clarity', 'copy'],
 }
@@ -81,13 +79,19 @@ export interface Impression {
   label?: string
   /** Set by a re-score below 5: the one thing that keeps the piece at its score now. Never wording. */
   held?: string
+  /** Who the reader took the piece to be for and what they leave with, from the draft and what the brief says. The reader's reading, never saved as the brief. */
+  readingFor?: string
 }
 
 /** One point in a letter: what to do, and verbatim passages of the draft it bears on (none when it is about the whole piece). */
 export interface LetterPoint {
   text: string
   quotes: string[]
+  /** Set on a question about what the piece is for, which the draft leaves unclear: the part of the brief it asks about. These lead the letter's points. */
+  brief?: BriefField
 }
 
 /** The most points a Stet read hands the writer at once. */
 export const MAX_POINTS = 4
+/** The most questions about the brief a Stet read asks, ahead of its points. */
+export const MAX_BRIEF_ASKS = 2

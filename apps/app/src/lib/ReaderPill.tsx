@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import { DEPTHS, DEPTH_HINT, DEPTH_LABEL, isClosed, type Brief, type Depth, type Note } from '@stet/core'
-import type { BriefQuestion } from '@stet/ai'
 import { AlertCircle, Check, ChevronDown, ChevronRight, ChevronUp, MessageSquare, RotateCcw, X } from 'lucide-react'
 import { BriefLetter } from './BriefLetter.js'
 import { PassMark } from './ShapeCard.js'
@@ -9,19 +8,12 @@ import { currentPoint, isReady, passDone, type ShapePass } from './sessionStore.
 export interface ReaderPillProps {
   /** Notes at the current depth. Those of other depths are not shown until the writer steps there. */
   notes: Note[]
-  /** The brief says why the piece exists or who it is for; otherwise the Brief step carries a caution dot. */
-  hasBrief: boolean
   brief: Brief
   onBriefChange: (brief: Brief) => void
-  /** "Looks good" in the brief: resolves true when the letter can close (the reader asked nothing, or the writer went on past its questions). */
-  onBriefDone: () => Promise<boolean>
-  /** The reader looked at the brief as it is now and has nothing to ask. */
-  briefReady: boolean
-  /** The reader's questions about the brief, one per part at most, and whether it is reading the brief now. */
-  briefQuestions: BriefQuestion[]
-  reviewingBrief: boolean
-  onDismissBriefQuestion: (q: BriefQuestion) => void
-  /** The step the writer is on: Brief, Shape, or Line. */
+  /** The brief is the dock's body, over the step's own, until the writer says Done (`onBriefDone`). It is not a step: nothing waits on it. */
+  briefOpen: boolean
+  onBriefDone: () => void
+  /** The step the writer is on: Shape or Line. */
   depth: Depth
   onDepthChange: (depth: Depth) => void
   /** The Shape pass on screen; its score and where it is in its points sit beside Shape. */
@@ -44,8 +36,8 @@ export interface ReaderPillProps {
   error: { label: string; text: string } | null
   /** Read the whole piece again from scratch, with the notes so far and the replies in mind. */
   onReread: () => void
-  /** A model is set up but has not read this: there is no brief yet and the writer has not asked for a read without one. */
-  waitingForBrief: boolean
+  /** A model is set up but has not read this: the draft is too short yet to read for anything. */
+  waitingForDraft: boolean
   /** The Shape card's content, for the open dock's body at Shape. */
   shape: ReactNode
   /** A new draft not yet read, being rewritten against the last one: its number; null otherwise. */
@@ -60,12 +52,12 @@ const segment = 'inline-flex items-center gap-1.5 rounded-full border-0 bg-trans
 
 /**
  * The reader's dock, in the top right corner: one card whose first row never
- * changes (the three steps, Brief, Shape, Line; at Shape the pass's score and
+ * changes (the two steps, Shape and Line; at Shape the pass's score and
  * where the writer is in its points; at Line the count of open notes, which
  * shows or hides them in the margin; Read again, whose failure shows there
  * with the error on hover; and a chevron). Open, the card grows a body below
- * that row with the step's work: the brief letter, the Shape card, or Line's
- * notes. Closed, it is only that row. Stepping opens it; the chevron, the
+ * that row with the step's work: the Shape card or Line's notes, or the brief
+ * while the writer has it open. Closed, it is only that row. Stepping opens it; the chevron, the
  * segment beside the step, and ⌘⇧L close and open it.
  */
 export function ReaderPill(p: ReaderPillProps) {
@@ -80,12 +72,12 @@ export function ReaderPill(p: ReaderPillProps) {
   /** Where the writer is in the pass's points, or what it waits on. */
   const where = p.planning ? (
     <span>{p.planning === 'talk' ? 'Talking it through' : 'The plan'}</span>
-  ) : p.waitingForBrief && !impression && !pass.source && !pass.plan ? (
-    <span className="text-caution">Waiting for a brief</span>
   ) : pass.unasked && p.rewriting !== null ? (
     <span>Rewriting</span>
   ) : pass.unasked ? (
     <span className="text-accent-deep">What should it read for?</span>
+  ) : p.waitingForDraft && !impression && !pass.source && !pass.plan ? (
+    <span>Waiting for a draft</span>
   ) : isReady(pass, p.passes) ? (
     <span className="text-fg">Ready for Line</span>
   ) : passDone(pass) ? (
@@ -124,10 +116,9 @@ export function ReaderPill(p: ReaderPillProps) {
                 aria-checked={p.depth === d}
                 className={`${segment} shrink-0 px-1.5 ${d === p.depth ? 'font-semibold text-fg' : 'text-muted'}`}
                 onClick={() => p.onDepthChange(d)}
-                title={d === 'brief' ? `${DEPTH_HINT[d]} ⌘⇧B` : DEPTH_HINT[d]}
+                title={DEPTH_HINT[d]}
               >
                 {DEPTH_LABEL[d]}
-                {d === 'brief' && !p.hasBrief && <span className="size-[7px] rounded-full bg-caution" title="No brief yet" />}
               </button>
               {d === 'shape' && p.depth === 'shape' && (
                 <button
@@ -200,18 +191,9 @@ export function ReaderPill(p: ReaderPillProps) {
       </div>
       {p.cardOpen && (
         <div className="stet-dock-in flex min-h-0 flex-col border-t border-line text-[14px]">
-          {p.depth === 'brief' ? (
+          {p.briefOpen ? (
             <div className="stet-scroll min-h-0">
-              <BriefLetter
-                brief={p.brief}
-                onBriefChange={p.onBriefChange}
-                questions={p.briefQuestions}
-                reviewing={p.reviewingBrief}
-                ready={p.briefReady}
-                onDismissQuestion={p.onDismissBriefQuestion}
-                // Going on from the brief steps to Shape, where the reader's letter is.
-                onDone={() => void p.onBriefDone()}
-              />
+              <BriefLetter brief={p.brief} onBriefChange={p.onBriefChange} onDone={p.onBriefDone} />
             </div>
           ) : p.depth === 'shape' ? (
             p.shape

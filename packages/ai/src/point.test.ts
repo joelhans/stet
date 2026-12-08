@@ -24,6 +24,16 @@ describe('pointTurn', () => {
     expect((await turn(answer({ choices: ['Compare'] }))).choices).toBeUndefined()
   })
 
+  it('never offers answers to a question about the brief, which would put its words there', async () => {
+    const calls: GenerateJsonRequest[] = []
+    const client: ModelClient = {
+      generateJson: async (req) => (calls.push(req), { reply: 'Which reader comes first?', done: false, offer: '', lookup: '', choices: ['Developers', 'Security teams'] }),
+    }
+    const msg = await pointTurn(client, { point: { text: 'Who leads?', spots: [], at: 0, brief: 'audience' }, why: 'open', transcript: [], doc: DOC, brief: null })
+    expect(msg).toEqual({ role: 'reader', text: 'Which reader comes first?' })
+    expect(calls[0]!.input[0]!.content).toContain('## About the brief\nThis point is your question about who it is for')
+  })
+
   it('closes the point with no suggestion when it is done', async () => {
     expect(await turn(answer({ done: true, offer: 'mostly from members' }))).toEqual({ role: 'reader', text: 'That reads true now.', resolved: true })
   })

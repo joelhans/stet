@@ -9,12 +9,14 @@ A writing tool where AI critiques and questions but never writes.
   model says; wording reaches the draft only through the writer's keyboard.
   Do not add one. Model output is schema-validated: a list of `Note`s (see
   `packages/core/src/note.ts`), a discussion reply
-  (`packages/ai/src/discuss.ts`), questions about the brief
-  (`packages/ai/src/brief.ts`), or a research answer
+  (`packages/ai/src/discuss.ts`), a Shape letter whose points may lead
+  with questions about the brief (`impressionSchema`), or a research answer
   (`packages/ai/src/research.ts`: facts and the sources they rest on), or a
   talk reply and the plan of passes it ends in (`packages/ai/src/talk.ts`). The reader never writes the brief either: it
-  only asks, and a question that quotes wording the writer never wrote is
-  dropped. Notes are unasked for, so a note that
+  only asks, a question that quotes wording the writer never wrote is
+  dropped, a question about the brief never offers answers to pick, and
+  only the writer's own reply is saved into it. The reader's guess at who
+  the piece is for (`readingFor`) is shown on its letter, never saved. Notes are unasked for, so a note that
   quotes prose the writer never wrote is dropped (`rejectRewrites`). In a
   conversation the writer asked, so the reader may offer a short example
   when asked for wording; the reply is shown as it is, never dropped.
@@ -22,11 +24,11 @@ A writing tool where AI critiques and questions but never writes.
   Shape point, turning to a point nothing has been said about, a pause
   after changing the passage a point is on, and research, which is slow
   and costly and runs only in answer to something the writer sent, when
-  Stet's reply to it names a fact to check), as a critic that reads each step once per brief (each Shape pass,
+  Stet's reply to it names a fact to check), as a critic that reads each step once (each Shape pass,
   and Line). Shape works through points in a floating card; Line's notes
   arrive as pins beside the draft and the reader follows up only on those
-  notes as the writer edits (revisits). It also reads when the writer says
-  the brief "Looks good"; new concerns wait for "Read again" or a new pass.
+  notes as the writer edits (revisits). New concerns wait for "Read again"
+  or a new pass.
   The switches are the note count in the reader pill at Line, which shows
   or hides every note's bubble in the margin (⌘⇧M), and the segment beside
   Shape, which puts the Shape card away or brings it out (⌘⇧L).
@@ -59,11 +61,12 @@ A writing tool where AI critiques and questions but never writes.
   prompt rules say a marker is content the reader sees and the model does
   not, so it never asks the writer to explain what the component covers. `sections.ts` cuts
   a draft at its headings (short ones joined, long ones split at paragraphs).
-  `depth.ts` is the writer's three steps, in the order an editor works:
-  `brief` (settle what the piece is for; the reader reads nothing of the
-  draft), `shape` (the big picture: why it exists, who it serves, how it
+  `depth.ts` is the writer's two steps, in the order an editor works:
+  `shape` (the big picture: why it exists, who it serves, how it
   comes across, and whether its order carries the reader; directed by the
-  writer), `line` (the reader leads: clarity and copy). Only Line raises
+  writer), `line` (the reader leads: clarity and copy). There is no Brief
+  step (`docs/plan-implicit-brief.md`): the reader takes what the piece is
+  for from the draft and asks only where the draft leaves it unclear. Only Line raises
   notes (clarity and copy; `DEPTH_OF_KIND`, `KINDS_AT_DEPTH`, `atDepth`).
   Shape raises points instead: a Shape read yields an `Impression`, the
   critique letter (score out of five, one sentence, what works, and
@@ -85,19 +88,26 @@ A writing tool where AI critiques and questions but never writes.
   run only at `line`.
 - `packages/ai` — model clients (the `claude` and `codex` CLIs), schemas, prompts,
   providers, `discuss.ts` for per-note and whole-post conversations,
-  `point.ts` (`pointTurn`) for working one Shape point with the writer,
+  `point.ts` (`pointTurn`) for working one Shape point with the writer
+  (a brief point, `PointSubject.brief`, is told a reply that answers it
+  becomes that part of the brief, and never carries `choices`), and
   `talk.ts` (`talkTurn`, `proposePlan`) for talking a draft through and
-  planning its passes, and
-  `brief.ts` (`reviewBrief`): the reader's questions about the brief itself,
-  at most one per part (purpose, audience, promise, flow), never about an
-  empty part, each one sentence.
+  planning its passes.
   `critic.ts` reads Shape once, the whole piece in one call
   (`SHAPE_INSTRUCTIONS`: the shared rules, editorial lenses, reason to
   exist, understanding of the reader, credibility, a human perspective,
   earned confidence, order, visible value; `shapeInput` adds the focus and
   the points already raised), returns `impressionSchema` to
   `onImpression`, and raises no notes; a point's passage the writer never
-  wrote is dropped and the point kept. The letter is remembered by brief,
+  wrote is dropped and the point kept. The letter also says whom it read
+  for (`Impression.readingFor`, from the brief where the writer answered
+  and the draft otherwise) and asks `unclear`: at most `MAX_BRIEF_ASKS` (2)
+  questions about the purpose, audience, promise or flow, only where the
+  draft leaves one open and the feedback depends on it. They lead the
+  letter's points as `LetterPoint.brief` / `Point.brief`, outside
+  `MAX_POINTS`; one that offers wording, or asks about a part the writer
+  answered without quoting the draft disagreeing, is dropped. Line reads
+  hear the latest letter's `readingFor` beside the brief (`briefToText`). The letter is remembered by brief,
   guide, focus and draft. At Line it reads a draft a section at a time in
   parallel (up to 4 calls), each call carrying the entire draft with that
   section marked between `SECTION_BEGINS`/`SECTION_ENDS` lines so notes on
@@ -210,10 +220,10 @@ A writing tool where AI critiques and questions but never writes.
   wide plus `CARD_GAP` on the right, `--stet-strip`, so the draft centers in
   what is left), whose first row never changes; opened (the
   chevron at its end, ⌘⇧L, or stepping) it grows a body under that row for
-  the step at hand: the brief at Brief, the Shape card at Shape (`shape`
-  prop), a short note count at Line. The row is a three-step
-  stepper, Brief · Shape · Line (Brief carries a caution dot until the
-  brief says why or who and opens the brief, also ⌘⇧B; while Shape is the
+  the step at hand: the Shape card at Shape (`shape`
+  prop), a short note count at Line, or the brief over either while it is
+  open (`briefOpen`). The row is a two-step
+  stepper, Shape · Line (while Shape is the
   step, the pass's score dots and "Point 2 of 4" sit right after it and
   toggle the Shape card, also ⌘⇧L), at Line only the count of open
   anchored notes (the margin toggle, also ⌘⇧M; it
@@ -552,12 +562,14 @@ A writing tool where AI critiques and questions but never writes.
   merges each batch into the editor as it arrives, so pins show up section
   by section. A note stays open until the writer marks it Done; only a
   `mechanical` note (the offline checks) withdraws itself when a run no
-  longer raises it. A step is read by the model once per brief
+  longer raises it. A step is read by the model once
   (`Session.read`, keyed by `readKey`, holding the `briefKey` it read
   against): once it has been, a pause runs only the offline checks and the
   revisits, the way an editor hands back one set of comments and then
-  follows up on them. Stepping to an unread step, a new pass, a changed
-  brief, or "Read again" reads with the model again. The critic is told
+  follows up on them. Stepping to an unread step, a new pass, or "Read
+  again" reads with the model again. A brief answered since does not: the
+  letter's "Reading for" line adds "Read against an earlier brief · Read
+  again". The critic is told
   earlier notes are still on screen and to raise only what is new. Alongside each run, `startRevisit` sends the
   open model notes whose quoted span the writer changed to
   `packages/ai/src/revisit.ts` (`revisitNotes`): the reader judges each
@@ -574,24 +586,23 @@ A writing tool where AI critiques and questions but never writes.
   (`Reading[]`: section ranges and the whole-piece pass; remembered sections
   are never reported); the loop moves each to where its text sits now and
   `reading.ts` marks their lines (the whole-piece pass draws nothing).
-  The model does not read a file until it has a brief (the offline checks
-  still run); the pill's score segment reads "Waiting for a brief" and the
-  Shape card offers "Write the brief" or "Read without a brief". The brief is the dock's body at Brief
-  (`BriefLetter.tsx`, opened by the Brief step, ⌘⇧B, or "Write the brief";
-  there is no sidebar): the
+  The model does not read a file until its draft has `READ_MIN_WORDS`
+  (150) words of prose (the offline checks still run); the pill reads
+  "Waiting for a draft" and the card "Stet reads once there is a draft to
+  read". The brief is optional and nothing waits on it. It opens over
+  the dock's body (`BriefLetter.tsx`, from View ▸ Brief ⌘⇧B, the card's
+  menu, "Reading for" on a letter, or Open the brief on a brief point;
+  there is no sidebar) and Done puts it away: the
   writer finishes "This piece exists because…", "It's for…", "When they
   finish, they'll…", and numbers the flow, one beat per blank (Enter adds
   the next, Backspace on an empty one removes it). Each label sits over its blank, one column at the dock's width; a
-  beat's number sits inside its blank and the reader's question under its part. Blanks grow as the writer types and
-  refit when their width changes. The reader reviews the brief only when
-  the writer says "Looks good" (`finishBrief` and `reviewBriefNow` in App),
-  and only once: with no questions the letter closes, the reader reads at
-  Shape, and the Shape card comes out on its letter; with questions they
-  sit in the letter's margin, signed with the four dots, the button reads
-  "Read the draft", and pressing it goes on with the brief as it is,
-  without asking again. Questions are kept per file
-  (`Session.briefReview`); a brief the reader looked at and had nothing to
-  ask shows "Good enough to read against". The open file's folder is watched
+  beat's number sits inside its blank. Blanks grow as the writer types and
+  refit when their width changes. A brief point (tagged "Brief ·
+  Audience", its segment dashed) is worked like any point; when Stet marks
+  it done after a reply, `talkPoint` saves that reply as the part
+  (`answerBrief`), word for word. Questions saved by the old brief review
+  (`briefReview`) load as brief points at the head of the active pass, and
+  a session saved at the old Brief step opens at Shape. The open file's folder is watched
   (`platform.watchFile`, `editor/reload.ts`): a change made by another tool
   replaces the editor text in place when nothing is unsaved here, otherwise a
   bar above the editor offers Reload or Keep mine.

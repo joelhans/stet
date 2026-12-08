@@ -145,4 +145,5 @@ is the writer's to read, not the model's to apply.
   points are already ordered. Planned in `plan-talk-it-through.md`, where
   the path comes out of a conversation.
 - **The brief questions as points** on a first Shape pass, instead of
-  questions in the brief letter (see `ux-hiccups.md`).
+  questions in the brief letter (see `ux-hiccups.md`). Built with
+  `plan-implicit-brief.md`, which also drops the Brief step.

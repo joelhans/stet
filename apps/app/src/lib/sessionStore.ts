@@ -1,6 +1,6 @@
 import type { Answered, Finding } from '@stet/ai'
-import { atDepth, findQuote, lengthGoal, notesIntoPoints, DEPTHS, type Depth, type Impression, type LetterPoint, type Note, type Point } from '@stet/core'
-import type { BriefQuestion, DiscussionMessage } from '@stet/ai'
+import { atDepth, BRIEF_FIELDS, findQuote, hashId, lengthGoal, notesIntoPoints, DEPTHS, type BriefField, type Depth, type Impression, type LetterPoint, type Note, type Point } from '@stet/core'
+import type { DiscussionMessage } from '@stet/ai'
 import { platform } from '../platform/index.js'
 import { draftsOf, type Draft, type DraftPane } from './drafts.js'
 
@@ -15,12 +15,12 @@ export interface Session {
   passes: ShapePass[]
   /** The pass on screen at Shape. */
   activePass: string
-  /** The reader's questions about the brief, and which version of the brief they were about. */
-  briefReview: BriefReview
   /**
    * Steps the model has read (`readKey`), each with the `briefKey` it read
-   * against. A step reads once per brief; after that the reader only follows
-   * up on its notes until the writer asks for another read.
+   * against. A step reads once; after that the reader only follows up on its
+   * notes until the writer asks for another read. A brief answered since
+   * does not read again on its own: the letter says it was read against an
+   * earlier brief.
    */
   read: Record<string, string>
   /** Earlier drafts, set aside as they stood, oldest first; the fields above are the working draft's. */
@@ -33,13 +33,7 @@ export interface Session {
   pane: DraftPane
 }
 
-/** The reader's open questions about the brief as it read when `reviewed` (`briefKey`). Dismissed ones are gone. */
-export interface BriefReview {
-  reviewed: string
-  questions: BriefQuestion[]
-}
-
-/** What a brief says, without when it was edited: a review holds until this changes. */
+/** What a brief says, without when it was edited: what a read was read against. */
 export const briefKey = (b: { purpose: string; audience: string; promise: string; flow: string[] }): string => JSON.stringify([b.purpose, b.audience, b.promise, b.flow])
 
 /**
@@ -162,7 +156,12 @@ export async function loadSession(file: string, brief: string): Promise<Session 
   const raw = await platform.store.get(key(file))
   if (!raw) return null
   try {
-    const s = JSON.parse(raw) as Partial<Session> & { impression?: Impression | null; impressions?: { shape?: Impression } }
+    const s = JSON.parse(raw) as Partial<Session> & {
+      impression?: Impression | null
+      impressions?: { shape?: Impression }
+      /** Before the brief was asked about in points: the reader's questions about it, and the brief they were about. */
+      briefReview?: { reviewed?: string; questions?: { field?: unknown; text?: unknown }[] }
+    }
     const discussions = Object.fromEntries(
       Object.entries(s.discussions ?? {}).map(([k, msgs]) => [k, msgs.filter((m) => m.text !== DROPPED_REPLY)]),
     )
@@ -184,16 +183,24 @@ export async function loadSession(file: string, brief: string): Promise<Session 
     }
     // Shape works through points now: its notes, and its letters' moves, become each pass's points. A note's thread stays under its id.
     const migrated = notesIntoPoints(saved, notes)
-    const passes: ShapePass[] = migrated.passes
+    let passes: ShapePass[] = migrated.passes
     notes = migrated.notes
+    const activePass = passes.some((p) => p.id === s.activePass) ? s.activePass! : passes[passes.length - 1]!.id
+    // Questions about the brief as it still reads lead the active pass's points now, worked like any point.
+    const asked = s.briefReview?.reviewed === brief ? (s.briefReview.questions ?? []) : []
+    const asks: Point[] = asked.flatMap((q) =>
+      BRIEF_FIELDS.includes(q.field as BriefField) && typeof q.text === 'string' && q.text.trim()
+        ? [{ id: hashId(`brief\u0000${q.text}`), text: q.text.trim(), status: 'open' as const, spots: [], brief: q.field as BriefField }]
+        : [],
+    )
+    if (asks.length) passes = passes.map((p) => (p.id === activePass ? { ...p, points: [...asks.filter((a) => !p.points.some((x) => x.id === a.id)), ...p.points] } : p))
     return {
       notes,
       discussions,
       depth: stepOf(s.depth),
       passes,
-      activePass: passes.some((p) => p.id === s.activePass) ? s.activePass! : passes[passes.length - 1]!.id,
+      activePass,
       ...draftsOf(s),
-      briefReview: s.briefReview && Array.isArray(s.briefReview.questions) ? s.briefReview : { reviewed: '', questions: [] },
       // Saved before steps read once: a pass with a letter has been read against the brief as it is, and so has Line when it has notes.
       read:
         s.read && typeof s.read === 'object'
@@ -208,9 +215,9 @@ export async function loadSession(file: string, brief: string): Promise<Session 
   }
 }
 
-/** The step a saved depth is now: Flow folded into Shape, Sentences and Copy into Line. */
+/** The step a saved depth is now: Flow folded into Shape, Sentences and Copy into Line, and Brief is no longer a step. */
 function stepOf(saved: unknown): Depth {
-  if (saved === 'flow') return 'shape'
+  if (saved === 'flow' || saved === 'brief') return 'shape'
   if (saved === 'sentence' || saved === 'copy') return 'line'
   return DEPTHS.includes(saved as Depth) ? (saved as Depth) : DEFAULT_DEPTH
 }

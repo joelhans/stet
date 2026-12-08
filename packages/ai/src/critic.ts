@@ -1,6 +1,9 @@
 import {
+  briefHas,
+  MAX_BRIEF_ASKS,
   findQuote,
   mergeStreams,
+  offersWording,
   rejectRewrites,
   splitSections,
   type CancelSignal,
@@ -15,7 +18,7 @@ import {
 } from '@stet/core'
 import type { JsonSchema, ModelClient } from './client.js'
 import { draftsSchema, impressionSchema, parseDrafts, parseImpression } from './schemas.js'
-import { SECTION_INSTRUCTIONS, SHAPE_INSTRUCTIONS, criticInput, criticInstructions, sectionInput, shapeInput } from './prompts.js'
+import { SECTION_INSTRUCTIONS, SHAPE_INSTRUCTIONS, briefToText, criticInput, criticInstructions, sectionInput, shapeInput } from './prompts.js'
 
 /** Model calls in flight at once. Each CLI call is a process. */
 const CONCURRENCY = 4
@@ -41,7 +44,7 @@ const CACHE_SIZE = 200
  * while typing costs one call. Any note of another step's kind is dropped.
  *
  * `fresh` forgets everything remembered and reads again, with the earlier
- * notes and points in mind. Brief reads nothing.
+ * notes and points in mind.
  *
  * `onReading` hears which stretches are at the model right now: a call
  * counts from when it is sent (not while it waits for a slot) until its
@@ -66,8 +69,8 @@ export function aiCritic(client: ModelClient): Critic {
 
   return {
     name: 'ai',
-    async *critique({ doc, brief, prior, points = [], fresh, depth = 'line', guide, focus, target, onImpression, onReading }, signal) {
-      if (doc.trim() === '' || depth === 'brief') return
+    async *critique({ doc, brief, prior, points = [], fresh, depth = 'line', guide, focus, target, readingFor, onImpression, onReading }, signal) {
+      if (doc.trim() === '') return
       if (fresh) {
         remembered.clear()
         letters.clear()
@@ -100,6 +103,12 @@ export function aiCritic(client: ModelClient): Critic {
               if (!asked) delete impression.label
               // A passage the writer never wrote is not a place to work; the point stands without it.
               impression.points = impression.points.map((p) => ({ ...p, quotes: p.quotes.filter((q) => q.trim() && findQuote(doc, q) !== null) }))
+              // A question about the brief never suggests an answer, and asks again about a part the writer answered only where it quotes the draft disagreeing.
+              const said = `${doc}\n${briefToText(brief)}`
+              const asks = impression.points
+                .filter((p) => p.brief && !offersWording(said, p.text) && !(brief && briefHas(brief, p.brief) && p.quotes.length === 0))
+                .slice(0, MAX_BRIEF_ASKS)
+              impression.points = [...asks, ...impression.points.filter((p) => !p.brief)]
               // A draft still over the length it was asked for is not a 5, whatever the reader felt.
               if (target !== undefined && overTarget(wordCount(doc), target) && impression.score > 4) impression.score = 4
             }
@@ -110,7 +119,7 @@ export function aiCritic(client: ModelClient): Critic {
         }
 
         const instructions = criticInstructions()
-        const briefKey = `${depth}\u0000${JSON.stringify(brief)}\u0000${guide ?? ''}`
+        const briefKey = `${depth}\u0000${JSON.stringify(brief)}\u0000${readingFor ?? ''}\u0000${guide ?? ''}`
         const parse = (answer: unknown) => parseDrafts(answer).filter((d) => atDepth(d.kind, depth))
         // The reader only hears about notes at this depth: those are the ones it must not raise again.
         prior = prior.filter((n) => atDepth(n.kind, depth))
@@ -124,7 +133,7 @@ export function aiCritic(client: ModelClient): Critic {
             yield hit
             return
           }
-          const drafts = rejectRewrites(doc, parse(await reading(wholePiece, () => ask(instructions, criticInput(doc, brief, prior, guide), signal))))
+          const drafts = rejectRewrites(doc, parse(await reading(wholePiece, () => ask(instructions, criticInput(doc, brief, prior, guide, readingFor), signal))))
           remember(remembered, key, drafts)
           yield drafts
           return
@@ -146,7 +155,7 @@ export function aiCritic(client: ModelClient): Critic {
 
         function readSection(section: Section): Promise<unknown> {
           const local = prior.filter((n) => n.quote !== '' && findQuote(section.text, n.quote) !== null)
-          return ask(instructions + SECTION_INSTRUCTIONS, sectionInput(doc, section, brief, local, guide), signal)
+          return ask(instructions + SECTION_INSTRUCTIONS, sectionInput(doc, section, brief, local, guide, readingFor), signal)
         }
       } finally {
         // Cancelled mid-read: the calls still finish on their own, but nobody is listening.

@@ -1,4 +1,5 @@
 import { findQuote } from './anchor.js'
+import type { BriefField } from './brief.js'
 import { atDepth, type LetterPoint } from './depth.js'
 import { hashId, isClosed, type Note, type Range } from './note.js'
 
@@ -22,6 +23,8 @@ export interface Point {
   was?: string[]
   /** Set when the point was a Shape note before points existed. */
   from?: 'note'
+  /** Set on a question about what the piece is for: the part of the brief it asks about. The writer's reply that settles it becomes that part. */
+  brief?: BriefField
 }
 
 /** A passage a point bears on: the writer's own words, found again as the draft changes. */
@@ -33,7 +36,13 @@ export interface Spot {
 
 /** Points from a letter, in its order. Spots start unplaced; `anchorSpots` finds them in the draft. The id is the text's, so the same point read again keeps its status. */
 export const pointsFromLetter = (points: LetterPoint[]): Point[] =>
-  points.map(({ text, quotes }) => ({ id: hashId(`move\u0000${text}`), text, status: 'open', spots: quotes.map((quote) => ({ quote, anchor: null })) }))
+  points.map(({ text, quotes, brief }) => ({
+    id: hashId(`move\u0000${text}`),
+    text,
+    status: 'open',
+    spots: quotes.map((quote) => ({ quote, anchor: null })),
+    ...(brief ? { brief } : {}),
+  }))
 
 /** Find each spot's words in the draft as it is now, near where they were; a spot whose words are gone is unplaced. */
 export const anchorSpots = (doc: string, points: Point[]): Point[] =>

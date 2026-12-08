@@ -8,9 +8,8 @@ Stet is a desktop Markdown editor with an editor built in. It reads your draft a
 
 ## How it reads
 
-1. **Brief.** Say why the piece exists, who it's for, and what they'll take away. Stet asks about the brief before it reads the draft, then judges everything against it.
-2. **Shape.** Stet reads the whole piece and writes a short letter: a score out of five, what works, and up to four points in the order to work them. Open a point and Stet marks the passage. Change it, and Stet says what the change did and what's left, then marks the point done and scores the piece again. When every point is done, it says what still keeps the score where it is.
-3. **Line.** Notes on clarity and copy appear as pins beside the lines they're about. Edit a line and Stet follows up on its note.
+1. **Shape.** Stet reads the whole piece and writes a short letter: who it read the piece as being for, a score out of five, what works, and up to four points in the order to work them. Where the draft leaves its purpose or reader unclear and the feedback depends on it, the letter asks you first; your answer becomes the brief it reads against. Open a point and Stet marks the passage. Change it, and Stet says what the change did and what's left, then marks the point done and scores the piece again. When every point is done, it says what still keeps the score where it is.
+2. **Line.** Notes on clarity and copy appear as pins beside the lines they're about. Edit a line and Stet follows up on its note.
 
 You can also paste someone else's review. Stet splits it into their points, in their order, and you work them the same way. It doesn't judge their feedback or add its own.
 

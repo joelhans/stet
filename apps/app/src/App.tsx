@@ -5,6 +5,8 @@ import { openSearchPanel } from '@codemirror/search'
 import { Columns2, GitPullRequest, Settings as SettingsIcon } from 'lucide-react'
 import {
   composeCritics,
+  answerBrief,
+  briefSaid,
   emptyBrief,
   heuristicCritic,
   isClosed,
@@ -43,9 +45,7 @@ import {
   providerPreset,
   research,
   syncRepo,
-  reviewBrief,
   revisitNotes,
-  type BriefQuestion,
   type DiscussionMessage,
   type ModelClient,
 } from '@stet/ai'
@@ -65,7 +65,7 @@ import { loadBrief, saveBrief } from './lib/briefStore.js'
 import { draftsOf, MOVED_WORDS, startDraft as setDraftAside, wordCount, wordsChanged, type Draft } from './lib/drafts.js'
 import { preambleEnd } from './editor/preamble.js'
 import { DraftPane } from './lib/DraftPane.js'
-import { briefKey, currentPoint, DEFAULT_DEPTH, fileKey, loadSession, newPass, passTarget, pieceKey, readKey, reanchor, saveSession, TALK_KEY, type BriefReview, type ShapePass } from './lib/sessionStore.js'
+import { briefKey, currentPoint, DEFAULT_DEPTH, fileKey, loadSession, newPass, passTarget, pieceKey, readKey, reanchor, saveSession, TALK_KEY, type ShapePass } from './lib/sessionStore.js'
 import { fileNameOf, forgetRecent, loadRecent, rememberRecent, shortDir, type RecentFile } from './lib/recentStore.js'
 import { commitFile, fetchFile, type PrFile, type PullRequest } from './lib/github.js'
 import { loadPrFile, savePrFile, workingCopyPath } from './lib/prStore.js'
@@ -92,6 +92,8 @@ import { platform, type AppUpdate, type MenuActions } from './platform/index.js'
 // The offline critic answers fast; a paid model waits for a real pause.
 const IDLE_MS_OFFLINE = 1500
 const IDLE_MS_AI = 4000
+/** Words of prose before the model reads: under this there is no piece yet to say what it is for. */
+const READ_MIN_WORDS = 150
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -165,9 +167,17 @@ export function App() {
   /** The working draft has moved on from the last one, far enough to compare them. Once true it stays, for this draft. */
   const [moved, setMoved] = useState(false)
   const movedRef = useRef(false)
+  /** The draft is too short to read for anything yet (`READ_MIN_WORDS`): the model waits, so a read is never thrown away once there is a piece. */
+  const [thin, setThin] = useState(true)
+  const thinRef = useRef(true)
   function checkMoved() {
     const last = latest.current.drafting.drafts.at(-1)
     const text = view.current?.state.doc.toString() ?? ''
+    const isThin = !!view.current && wordCount(proseOf(text)) < READ_MIN_WORDS
+    if (isThin !== thinRef.current) {
+      thinRef.current = isThin
+      setThin(isThin)
+    }
     // A blank draft differs from the last one at once; it has moved on only once it has prose of its own.
     const now = !!last && !!view.current && wordsChanged(last.text, text) > MOVED_WORDS && wordCount(proseOf(text)) > MOVED_WORDS
     if (now !== movedRef.current) {
@@ -223,16 +233,13 @@ export function App() {
   const [missingProgram, setMissingProgram] = useState<string | null>(null)
 
   const [brief, setBrief] = useState<Brief>(emptyBrief())
-  /** The brief letter is open above the pill. */
+  /** The brief is the dock's body until the writer says Done. It is not a step, and nothing waits on it. */
+  const [briefOpen, setBriefOpen] = useState(false)
   /** The Shape card is out (it shows only at Shape), and which face it shows: the letter, or the point the pass is on. */
   const [cardOpen, setCardOpen] = useState(true)
   const [cardFace, setCardFace] = useState<CardFace>('letter')
-  /** The reader's questions about the brief, kept per file; and whether it is reading the brief now. */
-  const [briefReview, setBriefReview] = useState<BriefReview>({ reviewed: '', questions: [] })
-  const [reviewingBrief, setReviewingBrief] = useState(false)
-  const briefAbort = useRef<AbortController | null>(null)
-
-  const hasBrief = brief.purpose.trim() !== '' || brief.audience.trim() !== ''
+  /** The writer has said something in the brief; otherwise the reader takes all of it from the draft. */
+  const hasBrief = briefSaid(brief)
 
   /** A client exists only when a provider is fully configured. Everything AI hangs off this. */
   const client = useMemo<ModelClient | null>(() => {
@@ -247,15 +254,9 @@ export function App() {
   }, [settings, missingProgram])
   /** The model critic, kept across runs so it remembers the sections it has read. */
   const modelCritic = useMemo<Critic | null>(() => (client ? composeCritics([heuristicCritic, aiCritic(client)]) : null), [client])
-  /**
-   * The writer said to read this file without a brief. Until then, or until
-   * a brief exists, only the offline checks run: a paid read against no
-   * brief is mostly thrown away once the brief is written.
-   */
-  const [readWithoutBrief, setReadWithoutBrief] = useState(false)
-  const readAnyway = useRef(false)
-  const waitingForBrief = modelCritic !== null && !hasBrief && !readWithoutBrief
-  const critic: Critic = modelCritic && (hasBrief || readWithoutBrief) ? modelCritic : heuristicCritic
+  const critic: Critic = modelCritic ?? heuristicCritic
+  /** A model is set up and waits for the draft to have a few paragraphs. */
+  const waitingForDraft = modelCritic !== null && thin
   const criticLabel = (() => {
     if (missingProgram) return `${missingProgram} not installed · offline checks only`
     if (!client) return 'offline checks only'
@@ -266,8 +267,8 @@ export function App() {
   // The critique loop and async conversation turns read through this ref so they
   // always see the current render's values, never a stale closure.
   const notes = notesState.notes
-  const latest = useRef({ critic, modelCritic, brief, hasBrief, client, fileName, file, settings, discussions, notes, dirty, depth, passes, activePass, briefReview, prFile, read, drafting })
-  latest.current = { critic, modelCritic, brief, hasBrief, client, fileName, file, settings, discussions, notes, dirty, depth, passes, activePass, briefReview, prFile, read, drafting }
+  const latest = useRef({ critic, modelCritic, brief, hasBrief, client, fileName, file, settings, discussions, notes, dirty, depth, passes, activePass, prFile, read, drafting, briefOpen })
+  latest.current = { critic, modelCritic, brief, hasBrief, client, fileName, file, settings, discussions, notes, dirty, depth, passes, activePass, prFile, read, drafting, briefOpen }
 
   async function checkProgram(s: Settings): Promise<void> {
     const program = providerPreset(s.provider).program
@@ -550,17 +551,20 @@ export function App() {
     loop.current?.stop()
     loop.current = startCritiqueLoop({
       view: v,
-      // A step (each Shape pass, and Line) is read by the model once per brief. After that a pause
-      // brings only the offline checks and the revisits; new concerns wait for Read again or a new pass.
+      // A step (each Shape pass, and Line) is read by the model once. After that a pause brings only
+      // the offline checks and the revisits; new concerns wait for Read again or a new pass. A brief
+      // answered since does not read again on its own: the letter says it was read against an earlier one.
       critic: (asked) => {
         const l = latest.current
         // A first pass the writer has not yet said anything about waits for them to.
         // A person's pass is their feedback, not a read: the model never reads for it. Nor for a first pass not yet asked.
         const on = l.passes.find((p) => p.id === l.activePass)
         if (l.depth === 'shape' && (on?.unasked || on?.source || on?.compare || on?.plan)) return heuristicCritic
-        const c = readAnyway.current && l.modelCritic ? l.modelCritic : l.critic
+        // Nothing to read for yet: a few paragraphs first.
+        if (thinRef.current) return heuristicCritic
+        const c = l.critic
         if (asked || c !== l.modelCritic) return c
-        return l.read[readKey(l.depth, l.activePass)] === briefKey(l.brief) ? heuristicCritic : c
+        return l.read[readKey(l.depth, l.activePass)] !== undefined ? heuristicCritic : c
       },
       onRead: (c, d, pass) => {
         if (c !== latest.current.modelCritic) return
@@ -586,6 +590,11 @@ export function App() {
       },
       // Every pass's points, so a new letter does not raise one again.
       points: () => latest.current.passes.flatMap((p) => p.points.map(({ text, status }) => ({ text, status }))),
+      // The pass on screen's reading, else the latest letter's: Line's notes read for the same reader the letters did.
+      readingFor: () => {
+        const l = latest.current
+        return l.passes.find((p) => p.id === l.activePass)?.impression?.readingFor ?? [...l.passes].reverse().find((p) => p.impression?.readingFor)?.impression?.readingFor
+      },
       // The letter's points join the pass in its order, their passages found in the draft as it is now.
       onImpression: (i, pass) => {
         // A new letter turns the card to it, unless the writer is in the talk or its plan: a read finishing never takes them away.
@@ -595,10 +604,9 @@ export function App() {
         )
       },
       onReading: (r) => v.dispatch({ effects: setReadingRanges.of(r.filter((x) => !x.whole)) }),
-      // Only while the model is the one reading: without a brief (and without "Read without a brief") the offline checks run alone.
       revisit: (doc, notes, signal) => {
         const c = latest.current.client
-        if (!c || !(latest.current.hasBrief || readAnyway.current)) return Promise.resolve([])
+        if (!c) return Promise.resolve([])
         return revisitNotes(c, { doc, notes, brief: latest.current.hasBrief ? latest.current.brief : null, signal })
       },
       onRevisiting: (ids) => setRevisiting(new Set(ids)),
@@ -631,9 +639,9 @@ export function App() {
     if (sessionSave.current) clearTimeout(sessionSave.current)
     sessionSave.current = setTimeout(() => {
       sessionSave.current = null
-      void saveSession(file, { notes: notesState.notes, discussions, depth, passes, activePass, briefReview, read, ...drafting })
+      void saveSession(file, { notes: notesState.notes, discussions, depth, passes, activePass, read, ...drafting })
     }, 500)
-  }, [notesState.notes, discussions, depth, passes, activePass, briefReview, read, drafting, file])
+  }, [notesState.notes, discussions, depth, passes, activePass, read, drafting, file])
 
   /** Write a pending session now, before another file replaces it. */
   /** Write a pending session now; resolves once it is stored. */
@@ -641,8 +649,8 @@ export function App() {
     if (!sessionSave.current) return
     clearTimeout(sessionSave.current)
     sessionSave.current = null
-    const { file: key, notes, discussions: talks, depth: d, passes: all, activePass: on, briefReview: review, read: done, drafting: kept } = latest.current
-    return saveSession(key, { notes, discussions: talks, depth: d, passes: all, activePass: on, briefReview: review, read: done, ...kept })
+    const { file: key, notes, discussions: talks, depth: d, passes: all, activePass: on, read: done, drafting: kept } = latest.current
+    return saveSession(key, { notes, discussions: talks, depth: d, passes: all, activePass: on, read: done, ...kept })
   }
 
   // The view follows the step, the Shape pass, and the selected note.
@@ -879,6 +887,7 @@ export function App() {
     spots: point.spots.map((s) => s.quote),
     at: point.at ?? 0,
     ...(source ? { from: { name: source.name, said: source.feedback } } : {}),
+    ...(point.brief ? { brief: point.brief } : {}),
   })
 
   /** Stet reading the passage in hand: after a pause in it, or Check now. */
@@ -926,6 +935,8 @@ export function App() {
       latest.current.discussions = { ...latest.current.discussions, [id]: thread }
       if (reply.suggestLookup) void lookUp(id, null, reply.suggestLookup, fresh.text)
       if (reply.resolved && why !== 'overrule') {
+        // The writer's answer to a question about the brief, settled, is that part of the brief, word for word. A check or Mark done saves nothing.
+        if (fresh.brief && why === 'reply' && text?.trim()) void onBriefChange(answerBrief(latest.current.brief, fresh.brief, text))
         updatePoint(id, (x) => ({ ...x, status: 'done' }))
         void rescorePass(latest.current.activePass)
       }
@@ -1195,8 +1206,6 @@ export function App() {
     setDiscussions({})
     setDiscussErrors({})
     setDiscussBusy(null)
-    briefAbort.current?.abort()
-    setBriefReview({ reviewed: '', questions: [] })
     // A fresh first pass: like a new file's, it asks what to read for before the model reads.
     const first = newPass()
     setPasses([first])
@@ -1218,8 +1227,6 @@ export function App() {
     setDepth(DEFAULT_DEPTH)
     latest.current.depth = DEFAULT_DEPTH
     view.current?.dispatch({ effects: [setNotes.of([]), setNotesDepth.of(DEFAULT_DEPTH), setNotesPass.of(first.id)] })
-    readAnyway.current = true
-    setReadWithoutBrief(true)
     void loop.current?.reread()
   }
 
@@ -1240,7 +1247,7 @@ export function App() {
     const l = latest.current
     const first = newPass()
     const next = setDraftAside(
-      { notes: l.notes, discussions: l.discussions, depth: l.depth, passes: l.passes, activePass: l.activePass, briefReview: l.briefReview, read: l.read, ...l.drafting },
+      { notes: l.notes, discussions: l.discussions, depth: l.depth, passes: l.passes, activePass: l.activePass, read: l.read, ...l.drafting },
       { text: v.state.doc.toString(), answers, first, at: new Date().toISOString() },
     )
     paneStart.current = v.lineBlockAtHeight(v.scrollDOM.scrollTop).from
@@ -1277,10 +1284,11 @@ export function App() {
     v.dispatch({ effects: [setNotes.of([]), setNotesDepth.of(DEFAULT_DEPTH), setNotesPass.of(on)] })
   }
 
-  /** Step to Brief to write the brief, or to Shape or Line to have the reader read there now (which puts the brief away). */
+  /** Step to Shape or Line to have the reader read there now (which puts the brief away). */
   function changeDepth(next: Depth) {
-    // Stepping opens the dock on the step's work: the brief, the Shape card, Line's notes.
+    // Stepping opens the dock on the step's work: the Shape card, Line's notes.
     setCardOpen(true)
+    setBriefOpen(false)
     if (next === depth) return
     setDepth(next)
     latest.current.depth = next
@@ -1532,8 +1540,6 @@ export function App() {
   function toggleCard() {
     setCardOpen((o) => !o)
   }
-  const changeDepthRef = useRef(changeDepth)
-  changeDepthRef.current = changeDepth
   const toggleCardRef = useRef(toggleCard)
   toggleCardRef.current = toggleCard
 
@@ -1639,7 +1645,6 @@ export function App() {
     await show('untitled.md', null, '')
     // An unsaved draft's brief is kept under its name, so an earlier untitled draft's brief would come back.
     setBrief(emptyBrief())
-    setBriefReview({ reviewed: '', questions: [] })
   }
 
   /** True once a file is open; false when the writer cancelled the dialog. */
@@ -1685,8 +1690,7 @@ export function App() {
     setInitialDoc(text)
     diskText.current = path ? text : null
     setOnDisk(null)
-    readAnyway.current = false
-    setReadWithoutBrief(false)
+    setBriefOpen(false)
     const fileBrief = (await loadBrief(key, name)) ?? emptyBrief()
     setBrief(fileBrief)
     const session = await loadSession(key, briefKey(fileBrief))
@@ -1700,8 +1704,6 @@ export function App() {
     setPaneDraft(null)
     setPaneWas(null)
     setCompareError(null)
-    briefAbort.current?.abort()
-    setBriefReview(session?.briefReview ?? { reviewed: '', questions: [] })
     discussAbort.current?.abort()
     researchAbort.current?.abort()
     stopOpening()
@@ -1750,61 +1752,8 @@ export function App() {
   async function onBriefChange(next: Brief) {
     setBrief(next)
     latest.current.brief = next
-    latest.current.hasBrief = next.purpose.trim() !== '' || next.audience.trim() !== ''
+    latest.current.hasBrief = briefSaid(next)
     await saveBrief(latest.current.file, next)
-  }
-
-  /**
-   * "Looks good": the writer is done with the brief. Only now does the reader
-   * look at it, and only once: questions keep the letter open, and the next
-   * "Looks good" goes on with the brief as the writer left it. Resolves true
-   * when the letter can close; the reader then reads at Shape.
-   */
-  async function finishBrief(): Promise<boolean> {
-    const key = briefKey(latest.current.brief)
-    const review = latest.current.briefReview
-    if (review.reviewed !== key && review.questions.length === 0 && (await reviewBriefNow()).length > 0) return false
-    setBriefReview({ reviewed: key, questions: [] })
-    const wasShape = latest.current.depth === 'shape'
-    changeDepth('shape')
-    if (wasShape) void loop.current?.runNow()
-    return true
-  }
-
-  /**
-   * Have the reader question the brief: at most one question per part, shown
-   * beside that part in the letter. The draft goes along so it can ask where
-   * the two disagree. Resolves to the questions, none when it has nothing to
-   * ask or could not ask.
-   */
-  async function reviewBriefNow(): Promise<BriefQuestion[]> {
-    const c = latest.current.client
-    const b = latest.current.brief
-    const key = briefKey(b)
-    if (!c) return []
-    briefAbort.current?.abort()
-    if (!b.purpose.trim() && !b.audience.trim() && !b.promise.trim() && b.flow.length === 0) return []
-    const controller = new AbortController()
-    briefAbort.current = controller
-    setReviewingBrief(true)
-    try {
-      const questions = await reviewBrief(c, { brief: b, doc: proseOf(view.current?.state.doc.toString() ?? ''), signal: controller.signal })
-      if (controller.signal.aborted) return []
-      setBriefReview({ reviewed: key, questions })
-      return questions
-    } catch (e) {
-      if (!controller.signal.aborted) console.error(e)
-      return []
-    } finally {
-      if (briefAbort.current === controller) setReviewingBrief(false)
-    }
-  }
-
-  /** Read the piece with the model even though there is no brief. */
-  function readWithoutBriefNow() {
-    readAnyway.current = true
-    setReadWithoutBrief(true)
-    void loop.current?.runNow()
   }
 
   /** One turn of a conversation with the reader about a note, or about the piece (note null). */
@@ -1927,11 +1876,16 @@ export function App() {
     return out
   }
 
-  /** The pill's Read again and the View menu's: read everything from scratch, brief or not. */
+  /** The pill's Read again and the View menu's: read everything from scratch. */
   function rereadNow() {
-    readAnyway.current = true
-    setReadWithoutBrief(true)
     void loop.current?.reread()
+  }
+
+  /** View ▸ Brief, ⌘⇧B, the card's menu, or "Reading for": the brief is the dock's body until Done, or until it is toggled away. */
+  function toggleBrief(open = !latest.current.briefOpen) {
+    latest.current.briefOpen = open
+    setBriefOpen(open)
+    if (open) setCardOpen(true)
   }
 
   /** ⌘F from the menu: search whichever draft has focus, the working one otherwise. */
@@ -1957,7 +1911,7 @@ export function App() {
     openPrOnGitHub: () => prFile && void platform.openURL(prFile.url),
     settings: () => setShowSettings(true),
     find: findInDraft,
-    brief: () => changeDepth('brief'),
+    brief: () => toggleBrief(),
     card: toggleCard,
     margin: toggleMargin,
     pane: togglePane,
@@ -1992,7 +1946,7 @@ export function App() {
         toggleMarginRef.current()
       } else if (mod && e.shiftKey && e.key.toLowerCase() === 'b') {
         e.preventDefault()
-        changeDepthRef.current('brief')
+        toggleBrief()
       } else if (mod && e.shiftKey && e.key.toLowerCase() === 'l') {
         e.preventDefault()
         toggleCardRef.current()
@@ -2240,16 +2194,12 @@ export function App() {
               onToggleMargin={toggleMargin}
               reading={status === 'thinking'}
               error={status === 'error' ? statusError : null}
-              hasBrief={hasBrief}
-              waitingForBrief={waitingForBrief}
-              lineRead={read.line === briefKey(brief)}
+              waitingForDraft={waitingForDraft}
+              lineRead={read.line !== undefined}
               brief={brief}
               onBriefChange={(b) => void onBriefChange(b)}
-              onBriefDone={finishBrief}
-              briefReady={client !== null && briefReview.reviewed === briefKey(brief) && briefReview.questions.length === 0}
-              briefQuestions={briefReview.questions}
-              reviewingBrief={reviewingBrief}
-              onDismissBriefQuestion={(q) => setBriefReview((r) => ({ ...r, questions: r.questions.filter((x) => x !== q) }))}
+              briefOpen={briefOpen}
+              onBriefDone={() => toggleBrief(false)}
               width={cardWidth}
               onResize={dragCard}
               shape={
@@ -2259,9 +2209,13 @@ export function App() {
                     face={cardFace}
                     reading={status === 'thinking'}
                     error={status === 'error' ? statusError : null}
-                    waitingForBrief={waitingForBrief}
-                    onWriteBrief={() => changeDepth('brief')}
-                    onReadWithoutBrief={readWithoutBriefNow}
+                    waitingForDraft={waitingForDraft}
+                    onOpenBrief={() => toggleBrief(true)}
+                    briefChanged={(() => {
+                      const at = read[readKey('shape', activePass)]
+                      return at !== undefined && at !== briefKey(brief) && !!shownPass.impression
+                    })()}
+                    onReread={rereadNow}
                     hereInSight={hereInSight}
                     onShowWhere={showWhere}
                     onOpenLetter={() => setCardFace('letter')}

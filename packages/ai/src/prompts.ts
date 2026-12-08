@@ -1,4 +1,4 @@
-import { KINDS_AT_DEPTH, MAX_POINTS, SECTION_BUDGET, overTarget, wordCount, type Brief, type PriorNote, type Section } from '@stet/core'
+import { KINDS_AT_DEPTH, MAX_BRIEF_ASKS, MAX_POINTS, SECTION_BUDGET, overTarget, wordCount, type Brief, type PriorNote, type Section } from '@stet/core'
 
 /** What every read of the draft holds to, notes or points. */
 const SHARED_RULES = `- You never write, rewrite, or suggest wording for any part of the draft. Not a sentence, not a phrase, not a title. If you catch yourself about to propose words, ask a question instead.
@@ -55,17 +55,26 @@ Judge the piece through these lenses together: a reason to exist (a specific pro
 A polished draft can still feel generic; say what specifically creates the impression. Brand mentions, jokes, asides, and anecdotes do not earn points by themselves. Adjust expectations to the format: a short piece can establish credibility with one useful fact.
 
 Report: a whole-number score out of five (1: interchangeable copy; 2: some substance, still generic or centered on the author; 3: recognizably on its principles but uneven, a major gap remains; 4: strong for this audience and format, one specific change would improve it; 5: distinctly itself for its audience and purpose). One sentence for the overall impression, under twenty-five words. What already works and should survive revision: three or four specifics, each one short sentence of about twelve words.
+Say whom you read the piece as being for and what they leave with (readingFor), under twenty words: from the brief where the writer answered, and from the draft otherwise. It is your reading, about the reader, never wording for the draft.
+The writer has not been asked for a brief, so most of it is usually open, and you take what the piece is for from the draft. Ask about it (unclear) only where the draft leaves its purpose, audience, promise, or flow open in a way that changes your feedback, such as a draft that could serve two readers who want different things, or be two different pieces. At most ${MAX_BRIEF_ASKS} questions, one per part, and most drafts get none. Each is one sentence of at most twenty-five words to the writer that says what hangs on the answer, with the passages that leave it open copied verbatim. Never suggest an answer or offer choices. Never ask about a part the brief answers unless the draft disagrees with it, and then quote where. A question already raised, when listed, is never asked again.
 Then the points: what would most raise the score, at most ${MAX_POINTS} and fewer when fewer matter, in the order the writer should work them (what has to settle first, such as the reason to exist or who it is for, before what depends on it). The writer takes them one at a time, so each must stand on its own. Each point is one sentence of about eighteen words that leads with the move (what to move, add, cut, show, or decide) and says what it gains the reader, never how to word it. Where the writer has to answer something only they know before they can act, make the point that decision. Give each point the passages it bears on, copied verbatim from the draft (exactly, including punctuation; a sentence or a phrase, never the marker of a component), in the order to work them; give none when it is about the piece as a whole. Points already raised, when listed, are on the writer's list: never raise one again in any wording, whether it is open or done, and raise only what is new. When nothing would raise the piece for this audience, give no points and say so in the impression: a point made up to have one costs the writer more than none. A 5 has no points; a piece with any point left is at most a 4.`
 
-export function briefToText(brief: Brief | null): string {
-  if (!brief) return 'No brief yet. The writer has not said why this exists or who it is for.'
-  const flow = brief.flow.length ? brief.flow.map((s, i) => `  ${i + 1}. ${s}`).join('\n') : '  (not decided)'
+/**
+ * What the writer has said the piece is for. They are asked only where the
+ * draft leaves it unclear, so most parts are usually open: the reader takes
+ * those from the draft. `readingFor` is how the last Shape letter read it,
+ * which a Line read holds to so notes and letter agree.
+ */
+export function briefToText(brief: Brief | null, readingFor?: string): string {
+  const reading = readingFor?.trim() ? `\nYour Shape letter read it as being for: ${readingFor.trim()} (your own reading; where the writer has answered above, theirs wins).` : ''
+  if (!brief) return `The writer has not said why this exists or who it is for; take it from the draft.${reading}`
+  const flow = brief.flow.length ? brief.flow.map((s, i) => `  ${i + 1}. ${s}`).join('\n') : '  (not said; take it from the draft)'
   return [
-    `Purpose: ${brief.purpose || '(not decided)'}`,
-    `Audience: ${brief.audience || '(not decided)'}`,
-    `Promise: ${brief.promise || '(not decided)'}`,
+    `Purpose: ${brief.purpose || '(not said; take it from the draft)'}`,
+    `Audience: ${brief.audience || '(not said; take it from the draft)'}`,
+    `Promise: ${brief.promise || '(not said; take it from the draft)'}`,
     `Flow:\n${flow}`,
-  ].join('\n')
+  ].join('\n') + reading
 }
 
 /** A house guide goes between the brief and the notes. Long guides are cut; the opening principles matter most. */
@@ -97,8 +106,8 @@ export function lengthToText(words: number, target: number | undefined): string 
   return `\n## Length\nThe draft runs ${words} words of prose and the writer wants about ${target}: about ${over} words have to go, and that is the job of this pass. Look first for the largest cuts the piece survives: a section, tangent, example, or story the reader can do without; an argument made twice; setup before the useful part. Trim paragraphs and sentences only once those are spent. Each point makes one cut and ends by saying about how many words it frees (such as "about 250 words"), and together the points free at least ${over} words; a cut that size usually takes a whole section or two, not a sentence here and there. For a whole section, give its heading or its first sentence as the passage. While the draft is over its target, the score is at most 4.\n`
 }
 
-export function criticInput(doc: string, brief: Brief | null, prior: PriorNote[] = [], guide?: string): string {
-  return `## Brief\n${briefToText(brief)}\n${guideToText(guide)}${priorToText(prior)}\n## Draft\n${doc}`
+export function criticInput(doc: string, brief: Brief | null, prior: PriorNote[] = [], guide?: string, readingFor?: string): string {
+  return `## Brief\n${briefToText(brief, readingFor)}\n${guideToText(guide)}${priorToText(prior)}\n## Draft\n${doc}`
 }
 
 /** The Shape read's input: the brief, the house guide, what the writer asked this pass for (with the length it asked for), and the points every pass has raised. */
@@ -122,11 +131,11 @@ export const SECTION_INSTRUCTIONS = `
 You have the entire draft, so you know what comes before and after, but you are writing notes about one section only: the part between the lines "${SECTION_BEGINS}" and "${SECTION_ENDS}". Read everything; judge the marked section in light of the rest, at the depth you are reading for and no other. Quotes must come from the marked section, never from elsewhere and never from the marker lines. Return at most ${SECTION_BUDGET.clarity} clarity notes and ${SECTION_BUDGET.copy} copy notes, and usually fewer; a section that reads well at this depth gets none.`
 
 /** The whole draft with one section marked for review. `doc` is the text the section was cut from. */
-export function sectionInput(doc: string, section: Section, brief: Brief | null, prior: PriorNote[], guide?: string): string {
+export function sectionInput(doc: string, section: Section, brief: Brief | null, prior: PriorNote[], guide?: string, readingFor?: string): string {
   const before = doc.slice(0, section.from)
   const after = doc.slice(section.to)
   const marked = `${before}${before && !before.endsWith('\n') ? '\n' : ''}${SECTION_BEGINS}\n${section.text}${section.text.endsWith('\n') ? '' : '\n'}${SECTION_ENDS}\n${after}`
-  return `## Brief\n${briefToText(brief)}\n${guideToText(guide)}${priorToText(prior)}## Draft\n${marked}`
+  return `## Brief\n${briefToText(brief, readingFor)}\n${guideToText(guide)}${priorToText(prior)}## Draft\n${marked}`
 }
 
 const MAX_PRIOR = 40

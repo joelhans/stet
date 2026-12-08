@@ -17,8 +17,10 @@ export interface CriticInput {
   points?: { text: string; status: 'open' | 'done' }[]
   /** Read everything again, ignoring anything remembered from an earlier read. */
   fresh?: boolean
-  /** Which step to read at. Defaults to 'line'. At 'brief' a critic reads nothing of the draft. */
+  /** Which step to read at. Defaults to 'line'. */
   depth?: Depth
+  /** At Line, who the last Shape letter took the piece to be for (`Impression.readingFor`), for the parts the brief leaves open. */
+  readingFor?: string
   /** What the writer asked this Shape pass for, in their words. Empty: the default editorial lenses. */
   focus?: string
   /** The word count the writer asked this Shape pass to reach (`lengthGoal`), so the reader cuts toward a number it is told rather than one it guesses. */

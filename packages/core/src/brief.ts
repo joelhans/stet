@@ -22,3 +22,19 @@ export function emptyBrief(): Brief {
 export function isBriefComplete(brief: Brief | null): brief is Brief {
   return !!brief && brief.purpose.trim() !== '' && brief.audience.trim() !== ''
 }
+
+export const BRIEF_FIELDS = ['purpose', 'audience', 'promise', 'flow'] as const
+export type BriefField = (typeof BRIEF_FIELDS)[number]
+
+/** Whether the writer has said anything for this part of the brief. */
+export const briefHas = (brief: Brief, field: BriefField): boolean => (field === 'flow' ? brief.flow.length > 0 : brief[field].trim() !== '')
+
+/** Whether the writer has said anything in the brief at all. */
+export const briefSaid = (brief: Brief): boolean => BRIEF_FIELDS.some((f) => briefHas(brief, f))
+
+/** The writer's answer to a question about one part, as that part of the brief, word for word (the flow: one beat per line). */
+export function answerBrief(brief: Brief, field: BriefField, answer: string): Brief {
+  const text = answer.trim()
+  const value = field === 'flow' ? { flow: text.split('\n').map((b) => b.trim()).filter(Boolean) } : { [field]: text }
+  return { ...brief, ...value, updatedAt: new Date().toISOString() }
+}
