@@ -31,10 +31,6 @@ export interface Platform {
   saveFile(handle: unknown, suggestedName: string, text: string): Promise<OpenedFile | null>
   /** Small JSON blobs: settings, briefs. */
   store: KeyValueStore
-  /** API keys and tokens. Keychain on desktop; browser storage on the web. */
-  secrets: KeyValueStore
-  /** Fetch to use for model requests; desktop routes around CORS. */
-  fetch: typeof fetch
   /** Spawns the user's `claude` / `codex`, and `gh` for pull requests. Desktop only. */
   commands: CommandRunner | null
   /** Files by path. Desktop only. */

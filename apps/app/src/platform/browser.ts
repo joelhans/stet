@@ -60,10 +60,6 @@ function download(name: string, text: string): void {
 export const browserPlatform: Platform = {
   name: 'browser',
   store: localStore('stet:'),
-  // No keychain in a browser. Same storage, separate prefix so a future
-  // desktop adapter can migrate secrets without touching settings.
-  secrets: localStore('stet:secret:'),
-  fetch: (...args) => fetch(...args),
   // A web page cannot spawn claude, codex, git, or gh, nor read a repo.
   commands: null,
   files: null,

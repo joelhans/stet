@@ -6,16 +6,6 @@ judgment (those go in `wrong-notes.md`) and not new features (those go in
 
 <!-- Newest first. One paragraph each: what happened, what you expected. -->
 
-- **Claude over HTTP fails every Shape read.** With an HTTP gateway provider
-  and `anthropic:claude-sonnet-4-6`, the read fails with "400 …
-  output_config.format.schema: For 'integer' type,
-  properties maximum, minimum are not supported". The letter's `score`
-  (`schemas.ts`) and the re-score's (`point.ts`) carry `minimum: 1,
-  maximum: 5`, which Anthropic's structured output rejects; OpenAI models
-  through the same gateway read fine. Expected: the schema drops the
-  bounds and the code checks 1 to 5 itself (as `validImpression` does
-  on load), so any HTTP route to Claude works.
-
 - **The dock cuts its own label.** On v0.5.2 at 1280 px, the dock's row
   truncates "Point 1 of 1" beside the score dots to "Po…", and "All done"
   to "All…".

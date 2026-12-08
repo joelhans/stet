@@ -25,7 +25,6 @@ import {
   aiCritic,
   createClaudeCliClient,
   createCodexCliClient,
-  createResponsesClient,
   clonePath,
   hasResearchSources,
   nextDiscussionTurn,
@@ -53,7 +52,7 @@ import { CARD_DEFAULT, loadCardWidth, loadDraftWidth, loadMarginOpen, saveCardWi
 import type { NoteContext } from './lib/NoteCard.js'
 import { SettingsPage } from './lib/SettingsPage.js'
 import { startCritiqueLoop, type CritiqueLoop, type CritiqueStatus } from './lib/critique.js'
-import { draftFontFamily, lineWidthCh, loadKey, loadSettings, readGuide, saveKey, saveSettings, type Settings } from './lib/settings.js'
+import { draftFontFamily, lineWidthCh, loadSettings, readGuide, saveSettings, type Settings } from './lib/settings.js'
 import { applyTheme } from './lib/theme.js'
 import { loadBrief, saveBrief } from './lib/briefStore.js'
 import { draftsOf, MOVED_WORDS, startDraft as setDraftAside, wordCount, wordsChanged, type Draft } from './lib/drafts.js'
@@ -190,7 +189,6 @@ export function App() {
   const sessionSave = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const [settings, setSettings] = useState<Settings | null>(null)
-  const [apiKey, setApiKey] = useState('')
   const [showSettings, setShowSettings] = useState(false)
   /** Program of the chosen CLI provider when it is not on PATH; the app then runs offline instead of failing every critique. */
   const [missingProgram, setMissingProgram] = useState<string | null>(null)
@@ -216,12 +214,8 @@ export function App() {
         return platform.commands && !missingProgram ? createClaudeCliClient(platform.commands, model) : null
       case 'codex-cli':
         return platform.commands && !missingProgram ? createCodexCliClient(platform.commands, model) : null
-      default:
-        if (!settings.model || !settings.baseURL) return null
-        if (!apiKey && settings.provider !== 'custom') return null
-        return createResponsesClient({ baseURL: settings.baseURL, apiKey: apiKey || 'none', model: settings.model }, platform.fetch)
     }
-  }, [settings, apiKey, missingProgram])
+  }, [settings, missingProgram])
   /** The model critic, kept across runs so it remembers the sections it has read. */
   const modelCritic = useMemo<Critic | null>(() => (client ? composeCritics([heuristicCritic, aiCritic(client)]) : null), [client])
   /**
@@ -248,7 +242,7 @@ export function App() {
 
   async function checkProgram(s: Settings): Promise<void> {
     const program = providerPreset(s.provider).program
-    if (!program || !platform.commands) {
+    if (!platform.commands) {
       setMissingProgram(null)
       return
     }
@@ -274,7 +268,6 @@ export function App() {
     void (async () => {
       const s = await loadSettings()
       setSettings(s)
-      setApiKey((await loadKey(s.provider)) ?? '')
       await checkProgram(s)
       const recents = await loadRecent()
       setRecent(recents)
@@ -1442,11 +1435,9 @@ export function App() {
   const saveRef = useRef(save)
   saveRef.current = save
 
-  async function onSaveSettings(next: Settings, key: string) {
+  async function onSaveSettings(next: Settings) {
     setSettings(next)
-    setApiKey(key)
     await saveSettings(next)
-    await saveKey(next.provider, key)
     await checkProgram(next)
     setShowSettings(false)
     void loop.current?.runNow()
@@ -1958,8 +1949,7 @@ export function App() {
       {showSettings && settings && (
         <SettingsPage
           settings={settings}
-          apiKey={apiKey}
-          onSave={(s, k) => void onSaveSettings(s, k)}
+          onSave={(s) => void onSaveSettings(s)}
           onClose={() => setShowSettings(false)}
           fileName={fileHandle.current === null ? null : fileName}
           onResetFile={() => {

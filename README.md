@@ -16,7 +16,7 @@ You can also paste someone else's review. Stet splits it into their points, in t
 
 When feedback asks for a different piece rather than fixes, start a new draft. The last one stays beside you, read only, while you rewrite; then Stet reads the new draft against the old one and the feedback: what it answered, what it lost, and what's new.
 
-Stet reads only when you ask. It uses the `claude` or `codex` CLI you're already logged into, so it runs on your Claude or ChatGPT plan and never stores a token. An OpenAI-compatible API key works too.
+Stet reads only when you ask. It uses the `claude` or `codex` CLI you're already logged into, so it runs on your Claude or ChatGPT plan and never stores a token.
 
 ## Install
 

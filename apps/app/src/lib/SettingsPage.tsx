@@ -8,18 +8,13 @@ import { Muted, primary } from './Dialog.js'
 
 export interface SettingsPageProps {
   settings: Settings
-  apiKey: string
-  onSave: (settings: Settings, apiKey: string) => void
+  onSave: (settings: Settings) => void
   onClose: () => void
   /** The open file, or null when the draft has never been saved. */
   fileName: string | null
   /** Forget everything Stet keeps about the open file: every draft, pass, note, and conversation. The text and the brief stay. */
   onResetFile: () => void
 }
-
-// CLI providers only make sense where a process can be spawned.
-const canRunCli = platform.commands !== null
-const providers = PROVIDERS.filter((p) => p.kind !== 'cli' || canRunCli)
 
 type Category = 'model' | 'guide' | 'research' | 'appearance' | 'file'
 
@@ -30,12 +25,11 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
  * settings on the right (on a narrow window the categories run across the
  * top). Every category edits one snapshot, saved together by Save.
  */
-export function SettingsPage({ settings, apiKey, onSave, onClose, fileName, onResetFile }: SettingsPageProps) {
+export function SettingsPage({ settings, onSave, onClose, fileName, onResetFile }: SettingsPageProps) {
   const [category, setCategory] = useState<Category>('model')
   const [confirmingReset, setConfirmingReset] = useState(false)
   // The page edits a snapshot and hands it back on Save.
   const [draft, setDraft] = useState<Settings>({ ...settings })
-  const [key, setKey] = useState(apiKey)
   const preset = providerPreset(draft.provider)
   const claude = draft.provider === 'claude-cli'
 
@@ -51,7 +45,6 @@ export function SettingsPage({ settings, apiKey, onSave, onClose, fileName, onRe
     if (!platform.commands) return
     let live = true
     for (const p of PROVIDERS) {
-      if (p.kind !== 'cli' || !p.program) continue
       const program = p.program
       void platform.commands.detect(program).then((v) => {
         if (live) setDetected((d) => ({ ...d, [program]: v }))
@@ -61,8 +54,9 @@ export function SettingsPage({ settings, apiKey, onSave, onClose, fileName, onRe
       live = false
     }
   }, [])
-  const cliStatus = (program: string | undefined) => {
-    if (!program) return ''
+  const cliStatus = (program: string) => {
+    // The browser dev build cannot spawn a process.
+    if (!platform.commands) return 'desktop app only'
     const v = detected[program]
     if (v === undefined) return 'checking…'
     return v === null ? `${program} not found on your PATH` : `${program} ${v.split(/\s+/)[0]}`
@@ -70,7 +64,7 @@ export function SettingsPage({ settings, apiKey, onSave, onClose, fileName, onRe
 
   function pick(id: ProviderId) {
     const p = providerPreset(id)
-    setDraft({ ...draft, provider: id, baseURL: p.baseURL, model: p.defaultModel })
+    setDraft({ ...draft, provider: id, model: p.defaultModel })
   }
 
   async function pickGuide() {
@@ -144,7 +138,7 @@ export function SettingsPage({ settings, apiKey, onSave, onClose, fileName, onRe
           Settings
         </h2>
         <button onClick={onClose}>Cancel</button>
-        <button className={primary} onClick={() => onSave(draft, key.trim())}>
+        <button className={primary} onClick={() => onSave(draft)}>
           Save
         </button>
       </header>
@@ -187,12 +181,12 @@ export function SettingsPage({ settings, apiKey, onSave, onClose, fileName, onRe
             {category === 'model' && (
               <Section title="Model">
                 <Muted>
-                  The model reads and asks. It never writes. Use the Claude Code or Codex login you already have, or bring an API key; without either, only the
-                  offline checks run.
+                  The model reads and asks. It never writes. Stet runs the Claude Code or Codex login you already have; without one, only the offline checks
+                  run.
                 </Muted>
 
                 <div className="mb-5 grid gap-1.5" role="radiogroup" aria-label="Provider">
-                  {providers.map((p) => (
+                  {PROVIDERS.map((p) => (
                     <label
                       key={p.id}
                       className={`grid cursor-pointer grid-cols-[auto_1fr_auto] items-baseline gap-x-2.5 rounded-lg border px-3 py-2.5 ${
@@ -201,45 +195,23 @@ export function SettingsPage({ settings, apiKey, onSave, onClose, fileName, onRe
                     >
                       <input type="radio" name="provider" value={p.id} checked={draft.provider === p.id} onChange={() => pick(p.id)} />
                       <span className="font-semibold">{p.label}</span>
-                      {p.kind === 'cli' && (
-                        <span className={`col-start-3 text-xs whitespace-nowrap ${detected[p.program!] === null ? 'text-caution' : 'text-muted'}`}>
-                          {cliStatus(p.program)}
-                        </span>
-                      )}
+                      <span className={`col-start-3 text-xs whitespace-nowrap ${detected[p.program] === null ? 'text-caution' : 'text-muted'}`}>
+                        {cliStatus(p.program)}
+                      </span>
                       <span className="col-span-2 col-start-2 text-muted">{p.hint}</span>
                     </label>
                   ))}
                 </div>
 
-                {preset.kind === 'cli' ? (
-                  detected[preset.program!] === null ? (
-                    <Muted>
-                      Install {preset.program} and log in once from a terminal; Stet runs it for you after that.{' '}
-                      <a className="text-accent" href={preset.helpURL} target="_blank" rel="noreferrer">
-                        How to install
-                      </a>
-                    </Muted>
-                  ) : (
-                    <Muted>Each critique is one short {preset.program} run with no tools and no session files. It draws from your plan's usage.</Muted>
-                  )
+                {detected[preset.program] === null ? (
+                  <Muted>
+                    Install {preset.program} and log in once from a terminal; Stet runs it for you after that.{' '}
+                    <a className="text-accent" href={preset.helpURL} target="_blank" rel="noreferrer">
+                      How to install
+                    </a>
+                  </Muted>
                 ) : (
-                  <label className="field">
-                    <span>{preset.id === 'custom' ? 'Key (optional)' : 'Key'}</span>
-                    <input
-                      type="password"
-                      className={preset.helpURL ? '' : 'col-span-2'}
-                      value={key}
-                      onChange={(e) => setKey(e.currentTarget.value)}
-                      autoComplete="off"
-                      spellCheck={false}
-                      placeholder={preset.id === 'ngrok' ? 'ng-…' : ''}
-                    />
-                    {preset.helpURL && (
-                      <a className="text-accent" href={preset.helpURL} target="_blank" rel="noreferrer">
-                        Get one
-                      </a>
-                    )}
-                  </label>
+                  <Muted>Each critique is one short {preset.program} run with no tools and no session files. It draws from your plan's usage.</Muted>
                 )}
 
                 <label className="field">
@@ -253,24 +225,6 @@ export function SettingsPage({ settings, apiKey, onSave, onClose, fileName, onRe
                     placeholder={preset.modelHint}
                   />
                 </label>
-
-                {preset.kind === 'http' && (
-                  <>
-                    <label className="field">
-                      <span>Base URL</span>
-                      <input
-                        type="text"
-                        className="col-span-2"
-                        value={draft.baseURL}
-                        onChange={(e) => setDraft({ ...draft, baseURL: e.currentTarget.value })}
-                        spellCheck={false}
-                      />
-                    </label>
-                    <Muted>
-                      {platform.name === 'tauri' ? 'Keys are stored in your system keychain.' : 'Dev build: keys are stored in browser local storage.'}
-                    </Muted>
-                  </>
-                )}
               </Section>
             )}
 
@@ -312,7 +266,7 @@ export function SettingsPage({ settings, apiKey, onSave, onClose, fileName, onRe
                   sources={draft.research}
                   claude={claude}
                   onChooseClaude={
-                    canRunCli
+                    platform.commands
                       ? () => {
                           pick('claude-cli')
                           setCategory('model')

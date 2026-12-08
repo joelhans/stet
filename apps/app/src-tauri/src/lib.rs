@@ -1,9 +1,8 @@
 //! The desktop shell. The web app in `../src` does all the thinking; this
 //! crate gives it what a webview cannot do itself: spawn the user's `claude`,
-//! `codex` and `gh` (and `git`, only to refresh research clones), and keep keys in the OS keychain.
+//! `codex` and `gh` (and `git`, only to refresh research clones).
 
 mod commands;
-mod secrets;
 
 use tauri::Manager;
 
@@ -36,7 +35,6 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
-        .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_store::Builder::new().build())
         .setup(|app| {
@@ -48,9 +46,6 @@ pub fn run() {
             commands::run_command,
             commands::cancel_command,
             commands::detect_command,
-            secrets::secret_get,
-            secrets::secret_set,
-            secrets::secret_delete,
         ])
         .run(tauri::tauri_build_context!())
         .expect("error while running stet");

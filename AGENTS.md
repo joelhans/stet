@@ -39,8 +39,8 @@ A writing tool where AI critiques and questions but never writes.
   writer's own `gh` login, never a stored token.
 - The product is the desktop app. Inference comes from the `claude` / `codex`
   CLIs the writer already logs into (spawned by the Rust side, never a stored
-  token); HTTP providers with a key are a fallback, not the default. Do not add
-  a server component or a web/mobile build.
+  token). There are no HTTP providers and no API keys (removed for v0.6.0).
+  Do not add a server component or a web/mobile build.
 
 ## Layout
 
@@ -73,7 +73,7 @@ A writing tool where AI critiques and questions but never writes.
   an optional house `guide` (text the reader judges by), and
   `onImpression`; the heuristic word counts (long paragraph, long sentence)
   run only at `line`.
-- `packages/ai` — model clients (CLI and Responses HTTP), schemas, prompts,
+- `packages/ai` — model clients (the `claude` and `codex` CLIs), schemas, prompts,
   providers, `discuss.ts` for per-note and whole-post conversations,
   `point.ts` (`pointTurn`) for working one Shape point with the writer, and
   `brief.ts` (`reviewBrief`): the reader's questions about the brief itself,
@@ -548,7 +548,7 @@ A writing tool where AI critiques and questions but never writes.
   just takes the new version; with edits here a bar
   offers Take theirs or Keep mine (the next commit replaces theirs).
   Platform-specific IO goes through `src/platform/`;
-  `src-tauri/` is the Rust shell (file dialogs, store, keychain, allowlisted
+  `src-tauri/` is the Rust shell (file dialogs, store, allowlisted
   process spawning).
 - `apps/site` — the website (`@stet/site`): Astro, statically generated,
   styled with Tailwind 4. It is a landing page about the app, not a web
@@ -580,7 +580,7 @@ app as it is. Fix bugs and hiccups; build features when Joel asks for them.
 ## Commands
 
 - `pnpm install`
-- `pnpm dev` — browser dev build (fast UI iteration; CLI providers unavailable)
+- `pnpm dev` — browser dev build (fast UI iteration; no model, only the offline checks)
 - `pnpm --filter @stet/app desktop` — the Tauri app (needs Rust)
 - `pnpm --filter @stet/site dev` / `build` — the website; `docker build -f
   apps/site/Dockerfile -t stet-site .` from the root for its container

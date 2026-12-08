@@ -3,7 +3,6 @@ import { platform } from '../platform/index.js'
 
 export interface Settings {
   provider: ProviderId
-  baseURL: string
   model: string
   /** House guidance the reader judges by: a style guide, a brand-feel rubric. Null when there is none. */
   guide: HouseGuide | null
@@ -81,29 +80,27 @@ export interface HouseGuide {
 
 function fromPreset(id: ProviderId): Settings {
   const p = providerPreset(id)
-  return { provider: id, baseURL: p.baseURL, model: p.defaultModel, guide: null, research: { folders: [], repos: [], mcpServers: [] }, theme: 'light', draftFont: DEFAULT_FONT }
+  return { provider: id, model: p.defaultModel, guide: null, research: { folders: [], repos: [], mcpServers: [] }, theme: 'light', draftFont: DEFAULT_FONT }
 }
 
-/**
- * The desktop app defaults to the Claude Code login the writer already has;
- * no key, no bill. The browser dev build cannot spawn a process, so it starts
- * on the first HTTP provider instead.
- */
-const DEFAULTS: Settings = fromPreset(platform.commands ? 'claude-cli' : 'ngrok')
+/** The Claude Code login the writer already has: no key, no bill. */
+const DEFAULTS: Settings = fromPreset('claude-cli')
 
 export async function loadSettings(): Promise<Settings> {
   const raw = await platform.store.get('settings')
   if (!raw) return DEFAULTS
   try {
     const saved = JSON.parse(raw) as Partial<Settings>
-    // A provider this build no longer knows (or a CLI one on a platform that
-    // cannot spawn processes) falls back to the default rather than a dead config.
-    const provider = isProviderId(saved.provider) ? saved.provider : DEFAULTS.provider
-    if (providerPreset(provider).kind === 'cli' && !platform.commands) return DEFAULTS
+    // A provider this build no longer knows (the HTTP ones went in v0.6) falls
+    // back to the default with its own model: the old model name meant
+    // something only to the old provider.
+    const known = isProviderId(saved.provider)
+    const provider = known ? saved.provider! : DEFAULTS.provider
+    const model = known && typeof saved.model === 'string' ? saved.model : providerPreset(provider).defaultModel
     const guide = saved.guide && typeof saved.guide.text === 'string' ? saved.guide : null
     const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x !== '') : [])
     const research = { folders: strings(saved.research?.folders), repos: strings(saved.research?.repos), mcpServers: strings(saved.research?.mcpServers) }
-    return { ...DEFAULTS, ...saved, provider, guide, research, theme: THEMES.includes(saved.theme!) ? saved.theme! : 'light', draftFont: readFont(saved.draftFont) }
+    return { provider, model, guide, research, theme: THEMES.includes(saved.theme!) ? saved.theme! : 'light', draftFont: readFont(saved.draftFont) }
   } catch {
     return DEFAULTS
   }
@@ -112,11 +109,6 @@ export async function loadSettings(): Promise<Settings> {
 export async function saveSettings(s: Settings): Promise<void> {
   await platform.store.set('settings', JSON.stringify(s))
 }
-
-/** Keys are per provider so switching back and forth does not lose them. */
-export const loadKey = (provider: ProviderId) => platform.secrets.get(`key:${provider}`)
-export const saveKey = (provider: ProviderId, key: string) =>
-  key ? platform.secrets.set(`key:${provider}`, key) : platform.secrets.delete(`key:${provider}`)
 
 /** The guide's text as it is now: from its file on desktop, else as saved. */
 export async function readGuide(guide: HouseGuide | null): Promise<string> {

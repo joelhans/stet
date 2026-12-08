@@ -1,14 +1,12 @@
 /**
  * Desktop adapter. Files go through the OS dialogs, settings through the
- * store plugin, secrets through the OS keychain (a Rust command), model HTTP
- * through the http plugin (no CORS), and the vendor CLIs through a Rust
- * command that owns the child process.
+ * store plugin, and the vendor CLIs through a Rust command that owns the
+ * child process.
  */
 import { invoke } from '@tauri-apps/api/core'
 import { appLocalDataDir } from '@tauri-apps/api/path'
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
 import { exists, mkdir, readTextFile, watch, writeTextFile } from '@tauri-apps/plugin-fs'
-import { fetch as httpFetch } from '@tauri-apps/plugin-http'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { LazyStore } from '@tauri-apps/plugin-store'
 import type { CommandRequest, CommandResult, CommandRunner } from '@stet/core'
@@ -31,35 +29,6 @@ const jsonStore: KeyValueStore = {
   async delete(key) {
     await store.delete(key)
     await store.save()
-  },
-}
-
-// The OS keychain, with the settings file as a fallback for machines without
-// one (a Linux box with no Secret Service). The fallback is logged, not silent.
-const keychain: KeyValueStore = {
-  async get(key) {
-    try {
-      return await invoke<string | null>('secret_get', { key })
-    } catch (e) {
-      console.warn('keychain unavailable, reading from store', e)
-      return jsonStore.get(`secret:${key}`)
-    }
-  },
-  async set(key, value) {
-    try {
-      await invoke('secret_set', { key, value })
-    } catch (e) {
-      console.warn('keychain unavailable, writing to store', e)
-      await jsonStore.set(`secret:${key}`, value)
-    }
-  },
-  async delete(key) {
-    await jsonStore.delete(`secret:${key}`)
-    try {
-      await invoke('secret_delete', { key })
-    } catch {
-      /* nothing in the keychain to delete */
-    }
   },
 }
 
@@ -88,8 +57,6 @@ const files: FileSystem = {
 export const tauriPlatform: Platform = {
   name: 'tauri',
   store: jsonStore,
-  secrets: keychain,
-  fetch: httpFetch,
   commands,
   files,
   // The folder is watched, not the file: editors and git replace a file by
