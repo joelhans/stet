@@ -25,6 +25,7 @@ import {
   aiCritic,
   createClaudeCliClient,
   createCodexCliClient,
+  failureLabel,
   clonePath,
   hasResearchSources,
   nextDiscussionTurn,
@@ -163,7 +164,7 @@ export function App() {
   const [mainWidth, setMainWidth] = useState(0)
   const [paneOver, setPaneOver] = useState(false)
   const [status, setStatus] = useState<CritiqueStatus>('idle')
-  const [statusError, setStatusError] = useState<string | null>(null)
+  const [statusError, setStatusError] = useState<{ label: string; text: string } | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   /** Every note as a bubble in the margin (true), or only the one whose pin was clicked. */
   const [marginOpen, setMarginOpen] = useState(false)
@@ -496,7 +497,7 @@ export function App() {
       replies: (n) => latest.current.discussions[n.id] ?? [],
       onStatus: (s, err) => {
         setStatus(s)
-        setStatusError(err ? errorText(err) : null)
+        setStatusError(err ? { label: failureLabel(err), text: errorText(err) } : null)
         if (err) console.error(err)
       },
       // Every pass's points, so a new letter does not raise one again.

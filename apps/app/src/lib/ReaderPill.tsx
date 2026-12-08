@@ -40,8 +40,8 @@ export interface ReaderPillProps {
   onToggleMargin: () => void
   /** The critic is reading now. */
   reading: boolean
-  /** What went wrong on the last read, when something did; shown in place of "Read again". */
-  error: string | null
+  /** What went wrong on the last read, when something did: a short label in place of "Read again" ("Sign in again", "Limit reached", "Read failed") and the message with the fix, on hover. */
+  error: { label: string; text: string } | null
   /** Read the whole piece again from scratch, with the notes so far and the replies in mind. */
   onReread: () => void
   /** A model is set up but has not read this: there is no brief yet and the writer has not asked for a read without one. */
@@ -164,10 +164,12 @@ export function ReaderPill(p: ReaderPillProps) {
           className={`${segment} shrink-0 ${p.error && !p.reading ? 'text-warn' : 'text-muted'} disabled:opacity-60`}
           disabled={p.reading}
           onClick={p.onReread}
-          aria-label={p.reading ? 'Reading' : p.error ? 'Read failed; read again' : 'Read again'}
+          aria-label={p.reading ? 'Reading' : p.error ? `${p.error.label}: ${p.error.text}` : 'Read again'}
           title={
             p.error && !p.reading
-              ? `The last read failed: ${p.error}. Click to try again.`
+              ? p.error.label === 'Read failed'
+                ? `The last read failed: ${p.error.text}. Click to try again.`
+                : p.error.text
               : p.depth === 'shape'
                 ? 'Read the whole piece again for a fresh letter, keeping the points so far in mind'
                 : 'Read the whole piece again from the top, keeping the notes so far and your replies in mind'
@@ -179,7 +181,7 @@ export function ReaderPill(p: ReaderPillProps) {
             <RotateCcw size={13} strokeWidth={2} className={p.reading ? 'animate-spin [animation-direction:reverse]' : ''} aria-hidden />
           )}
           {/* A narrow dock (the earlier draft beside this one) keeps the icon; the label is in aria-label and the tooltip. */}
-          {p.width >= 400 && (p.reading ? 'Reading…' : p.error ? 'Read failed' : 'Read again')}
+          {p.width >= 400 && (p.reading ? 'Reading…' : p.error ? p.error.label : 'Read again')}
         </button>
         )}
         <button

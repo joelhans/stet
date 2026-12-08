@@ -27,14 +27,9 @@ judgment (those go in `wrong-notes.md`) and not new features (those go in
   what the questions are for, and whether answering them should change the
   brief, go in a reply, or just be something to think about before Shape.
 
-- **An expired Claude login reads as "Read failed".** The `claude` CLI's
-  saved login reached its fixed end date, and every read failed with the
-  CLI's own message in the pill's tooltip ("this login reached its time
-  limit and cannot be renewed…"), which also suggests `claude setup-token`,
-  the wrong fix for a Dock-launched app. Nothing warned ahead: `claude -p`
-  prints its ten-day warning to stderr, which Stet drops. Expected: the
-  pill says "Sign in to Claude again" and the tooltip or Settings gives the
-  one step (run `claude auth login` in a terminal, then Read again); the
-  same for a usage limit ("Claude limit reached, resets at …") and for
-  codex's login; and a warning before the login ends, from `claude auth
-  status`'s `loginExpiresAt`.
+- **Nothing warns before the Claude login ends.** `claude -p` prints its
+  ten-day warning to stderr, which Stet drops on a run that succeeds. Once
+  the login has ended, the pill reads "Sign in again" with the one step
+  (`claude auth login`) on hover (Dec 7, 2026), the same for Codex and for
+  a spent plan ("Limit reached"). Expected: a warning before it ends, from
+  `claude auth status`'s `loginExpiresAt` or that stderr line.

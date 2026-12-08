@@ -52,17 +52,71 @@ export function createClaudeCliClient(runner: CommandRunner, opts: { model?: str
   }
 }
 
+/** A CLI failure the writer fixes outside Stet: the login ended, or the plan's usage ran out. */
+export const SIGNED_OUT = 'signed_out'
+export const USAGE_LIMIT = 'usage_limit'
+
+const VENDOR = { claude: 'Claude', codex: 'ChatGPT' } as const
+const LOGIN = { claude: 'claude auth login', codex: 'codex login' } as const
+
+// Checked before the limit patterns: an ended login says "reached its time limit".
+const SIGNED_OUT_TEXT =
+  /not logged in|please run \/login|run `?(claude|codex) (auth )?login|invalid api key|oauth token (has )?expired|token (has )?expired|token_expired|refresh token|reached its time limit|cannot be renewed|401 unauthorized|authentication_error|unauthorized|log ?in again|sign ?in again/i
+const LIMIT_TEXT = /usage limit|limit reached|hit your (usage )?limit|quota exceeded|exceeded your (current )?quota/i
+
+/** When the plan's limit lifts, in the CLI's own words: "3pm", "in 2 hours 3 minutes", or a time from an epoch it printed. */
+function resetsAt(text: string): string | null {
+  const epoch = /limit reached\|(\d{9,13})/i.exec(text)
+  if (epoch) {
+    const n = Number(epoch[1])
+    return new Date(n < 1e12 ? n * 1000 : n).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  }
+  const words = /(?:resets?|try again)\s+((?:at|in|on)\s+)?([^.·∙|\n(]+)/i.exec(text)
+  if (!words) return null
+  const when = words[2]!.trim()
+  return when ? `${words[1]?.trim() === 'in' ? 'in ' : 'at '}${when}`.replace(/^at at /, 'at ') : null
+}
+
+/**
+ * A plain message for the failures a writer can fix, with the one step that
+ * fixes each, in place of the CLI's own text (which can name the wrong fix
+ * for an app opened from the Dock). Null for anything else.
+ */
+export function cliTrouble(program: 'claude' | 'codex', text: string): ModelError | null {
+  if (SIGNED_OUT_TEXT.test(text)) {
+    return new ModelError(`Sign in to ${program === 'claude' ? 'Claude' : 'Codex'} again: run \`${LOGIN[program]}\` in a terminal, then Read again.`, SIGNED_OUT)
+  }
+  if (LIMIT_TEXT.test(text)) {
+    const when = resetsAt(text)
+    return new ModelError(`Your ${VENDOR[program]} plan's usage limit is reached${when ? `; it resets ${when}` : ''}. Read again once it does.`, USAGE_LIMIT)
+  }
+  return null
+}
+
+/** The short label the reader pill shows for a failed read. */
+export function failureLabel(e: unknown): string {
+  if (e instanceof ModelError && e.code === SIGNED_OUT) return 'Sign in again'
+  if (e instanceof ModelError && e.code === USAGE_LIMIT) return 'Limit reached'
+  return 'Read failed'
+}
+
+/** A non-zero exit: a fixable failure in plain words, else the CLI's own. */
+export function exitError(program: 'claude' | 'codex', res: CommandResult): ModelError {
+  const said = `${res.stderr}\n${res.stdout}`.trim()
+  return cliTrouble(program, said) ?? new ModelError(`${program} exited ${res.code}: ${res.stderr.trim().slice(0, 500)}`, 'cli_exit', res.code)
+}
+
 export function parseClaudeResult(res: CommandResult): unknown {
   let out: ClaudeResult
   try {
     out = JSON.parse(res.stdout.trim()) as ClaudeResult
   } catch {
-    if (res.code !== 0) throw new ModelError(`claude exited ${res.code}: ${res.stderr.trim().slice(0, 500)}`, 'cli_exit', res.code)
+    if (res.code !== 0) throw exitError('claude', res)
     throw new ModelError(`claude returned something other than JSON: ${res.stdout.slice(0, 200)}`, 'invalid_json')
   }
   if (out.is_error || (out.subtype && out.subtype !== 'success')) {
     const detail = typeof out.result === 'string' ? out.result : ''
-    throw new ModelError(detail || `claude run ended with ${out.subtype ?? 'an error'}`, out.subtype ?? 'cli_error')
+    throw cliTrouble('claude', detail) ?? new ModelError(detail || `claude run ended with ${out.subtype ?? 'an error'}`, out.subtype ?? 'cli_error')
   }
   if (out.structured_output !== undefined) return out.structured_output
   if (typeof out.result === 'string') {
@@ -119,7 +173,7 @@ export function createCodexCliClient(runner: CommandRunner, opts: { model?: stri
 }
 
 export function parseCodexResult(res: CommandResult): unknown {
-  if (res.code !== 0) throw new ModelError(`codex exited ${res.code}: ${res.stderr.trim().slice(0, 500)}`, 'cli_exit', res.code)
+  if (res.code !== 0) throw exitError('codex', res)
   const text = (res.files['out.json'] ?? res.stdout).trim()
   try {
     return JSON.parse(text)

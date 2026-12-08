@@ -211,7 +211,9 @@ A writing tool where AI critiques and questions but never writes.
   reads "Hide notes" with an X while the margin is open; there is no other
   feedback switch, pins and underlines are always drawn), and "Read again",
   which reads "Read failed" in the warn color with the error on hover when
-  the last read threw. The header carries nothing about the reader: the
+  the last read threw ("Sign in again" when the CLI's login ended and
+  "Limit reached" when the plan's usage ran out, with the one step on hover:
+  `cliTrouble` in `packages/ai/src/cli.ts`, `failureLabel`). The header carries nothing about the reader: the
   wordmark's dots animate while it reads. The header only names the
   file: the name (with " •" while unsaved), the draft, the PR's repo and
   branch, and Commit only while there is something to commit. Every

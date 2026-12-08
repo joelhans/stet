@@ -18,7 +18,7 @@
 import { type Brief, type Impression, type Note } from '@stet/core'
 import type { JsonSchema } from './client.js'
 import { ModelError } from './client.js'
-import { CLI_PROGRAMS, parseClaudeResult, type CommandResult, type CommandRunner } from './cli.js'
+import { CLI_PROGRAMS, exitError, parseClaudeResult, type CommandResult, type CommandRunner } from './cli.js'
 import { contextText, turnText, type DiscussionMessage, type Rewrite } from './discuss.js'
 
 /**
@@ -214,7 +214,7 @@ export function parseClaudeStream(res: CommandResult, folders: string[] = []): {
     } else if (ev.type === 'result') result = line
   }
   if (result === null) {
-    if (res.code !== 0) throw new ModelError(`claude exited ${res.code}: ${res.stderr.trim().slice(0, 500)}`, 'cli_exit', res.code)
+    if (res.code !== 0) throw exitError('claude', res)
     throw new ModelError('claude ended the lookup without an answer', 'no_result')
   }
   try {

@@ -53,7 +53,7 @@ export interface ShapeCardProps {
   face: 'letter' | 'point'
   /** The critic is reading now, and what went wrong on the last read, if anything. */
   reading: boolean
-  error: string | null
+  error: { label: string; text: string } | null
   /** A model is set up but waits for a brief before it reads. */
   waitingForBrief: boolean
   onWriteBrief: () => void
@@ -835,7 +835,7 @@ export function ShapeCard(p: ShapeCardProps) {
       )
     ) : (
       <p className={`mt-3 mb-0 ${p.error && !p.reading ? 'text-warn' : 'text-muted'}`}>
-        {p.reading ? 'Reading the whole piece…' : p.error ? `The read failed: ${p.error}` : 'No letter yet. Stet writes one when it reads the whole piece.'}
+        {p.reading ? 'Reading the whole piece…' : p.error ? (p.error.label === 'Read failed' ? `The read failed: ${p.error.text}` : p.error.text) : 'No letter yet. Stet writes one when it reads the whole piece.'}
       </p>
     )
 

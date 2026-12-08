@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createClaudeCliClient, createCodexCliClient, renderInput, type CommandRequest, type CommandRunner } from './cli.js'
+import { cliTrouble, createClaudeCliClient, createCodexCliClient, failureLabel, renderInput, SIGNED_OUT, USAGE_LIMIT, type CommandRequest, type CommandResult, type CommandRunner } from './cli.js'
 
 const schema = { name: 'notes', schema: { type: 'object', required: ['notes'], properties: { notes: { type: 'array' } } } }
 
@@ -70,11 +70,37 @@ describe('createClaudeCliClient', () => {
   })
 
   it('reports a non-zero exit with stderr when there is no JSON at all', async () => {
-    const { runner } = fakeRunner(() => ({ code: 1, stdout: '', stderr: 'Not logged in. Run claude login.' }))
+    const { runner } = fakeRunner(() => ({ code: 1, stdout: '', stderr: 'error: unknown option --json-schema' }))
     await expect(createClaudeCliClient(runner).generateJson({ instructions: '', input: [], schema })).rejects.toMatchObject({
       code: 'cli_exit',
-      message: expect.stringContaining('Not logged in'),
+      message: expect.stringContaining('unknown option'),
     })
+  })
+
+  it('names the one step for an ended login or a spent plan, in place of the CLI text', async () => {
+    const fails = async (out: Partial<CommandResult>) => {
+      const { runner } = fakeRunner(() => out)
+      return createClaudeCliClient(runner).generateJson({ instructions: '', input: [], schema }).catch((e: unknown) => e)
+    }
+    // An ended login says "time limit"; it is a sign-in, not a usage limit.
+    const ended = await fails({ code: 1, stderr: 'This login reached its time limit and cannot be renewed. Run claude setup-token.' })
+    expect(ended).toMatchObject({ code: SIGNED_OUT, message: 'Sign in to Claude again: run `claude auth login` in a terminal, then Read again.' })
+    expect(failureLabel(ended)).toBe('Sign in again')
+    // A run that reports the error in its JSON result.
+    const spent = await fails({ code: 1, stdout: JSON.stringify({ type: 'result', subtype: 'success', is_error: true, result: "You've hit your limit · resets 3pm (America/Phoenix)" }) })
+    expect(spent).toMatchObject({ code: USAGE_LIMIT, message: "Your Claude plan's usage limit is reached; it resets at 3pm. Read again once it does." })
+    expect(failureLabel(spent)).toBe('Limit reached')
+    expect(failureLabel(new Error('boom'))).toBe('Read failed')
+  })
+})
+
+describe('cliTrouble', () => {
+  it('reads Codex in its own words and leaves other failures alone', () => {
+    expect(cliTrouble('codex', "You've hit your usage limit. Try again in 2 hours 3 minutes.")?.message).toBe(
+      "Your ChatGPT plan's usage limit is reached; it resets in 2 hours 3 minutes. Read again once it does.",
+    )
+    expect(cliTrouble('codex', 'Not logged in. Please run `codex login`.')?.message).toBe('Sign in to Codex again: run `codex login` in a terminal, then Read again.')
+    expect(cliTrouble('codex', 'stream disconnected before completion')).toBeNull()
   })
 })
 
@@ -108,7 +134,7 @@ describe('createCodexCliClient', () => {
   })
 
   it('reports a non-zero exit', async () => {
-    const { runner } = fakeRunner(() => ({ code: 2, stderr: 'not logged in' }))
+    const { runner } = fakeRunner(() => ({ code: 2, stderr: 'stream disconnected before completion' }))
     await expect(createCodexCliClient(runner).generateJson({ instructions: '', input: [], schema })).rejects.toMatchObject({ code: 'cli_exit' })
   })
 })
