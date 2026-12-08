@@ -31,7 +31,8 @@ export interface CritiqueLoop {
  * it again is not the writer's decision. The exception is a mechanical check
  * (word counts), which withdraws itself once the run that no longer trips it
  * is done. What a run raises beyond the budget (`withinBudget`: a few open
- * notes per section at the current depth, a few about the whole) is dropped,
+ * notes per section at the current depth, a few about the whole, a few
+ * across the piece) is dropped,
  * so pause after pause never piles notes up.
  *
  * Alongside each run, notes whose quoted text the writer has changed go back
@@ -119,6 +120,8 @@ export function startCritiqueLoop(opts: {
       // Mechanical notes from before this run; the ones not raised again go when it ends.
       const provisional = new Set(current().filter((n) => n.mechanical && n.status !== 'dismissed').map((n) => n.id))
       const raised = new Set<string>()
+      /** Notes this run put on screen. Sections answer in any order, so each batch weighs them again with the new ones against the budget. */
+      const shownThisRun = new Set<string>()
       const prose = proseOf(doc)
       const revisiting = startRevisit(prose, fresh, depth, controller.signal)
       const onImpression = (i: Impression) => {
@@ -160,14 +163,20 @@ export function startCritiqueLoop(opts: {
           return again && (n.status === 'stale' || again.quote !== n.quote) ? { ...again, pass: n.pass } : n
         })
         const known = new Set(previous.map((n) => n.id))
-        // New notes fit beside the open ones or wait for the writer to clear some: a few per section, a few about the whole.
+        // New notes fit beside the open ones or wait for the writer to clear some: a few per section, a few about the whole,
+        // and a few across the piece. A note this run already showed, still open and unanswered, competes again, so a sharp
+        // note from a section that answered late is not shut out by a slight one from a section that answered first.
+        const again = (n: Note) => shownThisRun.has(n.id) && n.status === 'open' && opts.replies(n).length === 0
+        const settled = kept.filter((n) => !again(n))
         const added = withinBudget(
           opts.view.state.doc.toString(),
-          kept.filter((n) => visibleAt(n, depth, pass)),
-          anchored.filter((n) => !known.has(n.id)),
+          settled.filter((n) => visibleAt(n, depth, pass)),
+          [...kept.filter(again), ...anchored.filter((n) => !known.has(n.id))],
           depth,
         )
-        if (added.length || kept.some((n, i) => n !== previous[i])) opts.view.dispatch({ effects: setNotes.of([...kept, ...added]) })
+        for (const n of added) shownThisRun.add(n.id)
+        const next = [...settled, ...added]
+        if (next.length !== previous.length || next.some((n, i) => n !== previous[i])) opts.view.dispatch({ effects: setNotes.of(next) })
       }
       if (controller.signal.aborted) return
 

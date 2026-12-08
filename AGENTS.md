@@ -66,9 +66,13 @@ A writing tool where AI critiques and questions but never writes.
   wording). Saved notes of the old Shape kinds (purpose, audience, flow,
   question) became points. `SECTION_BUDGET` is per lane (`laneOf`: clarity
   and copy have 3 each, so copy slips cannot crowd out clarity) and
-  `WHOLE_BUDGET` (3) is against the piece; `budget.ts` (`withinBudget`)
-  keeps a read's new notes to that, highest severity first, so pauses never
-  pile notes up. `CriticInput` carries `depth`, the writer's `focus` for a
+  `WHOLE_BUDGET` (3) is against the piece, and `PIECE_BUDGET` (8) caps the
+  open notes across the whole draft; `budget.ts` (`withinBudget`) keeps a
+  read's new notes to that, highest severity first, so pauses never pile
+  notes up. Sections answer in any order, so each batch weighs the notes
+  this run already showed (open, unanswered) again with the new ones, and a
+  sharp note from a late section can displace a slight one from an early
+  section. `CriticInput` carries `depth`, the writer's `focus` for a
   Shape pass, every pass's `points` so a new letter does not repeat them,
   an optional house `guide` (text the reader judges by), and
   `onImpression`; the heuristic word counts (long paragraph, long sentence)

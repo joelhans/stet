@@ -56,6 +56,17 @@ describe('withinBudget', () => {
     expect(withinBudget(doc, [], [...copy, ...clarity], 'line').map((x) => x.id)).toEqual(['copy0', 'copy1', 'copy2', 'clarity4', 'clarity5', 'clarity6'])
   })
 
+  it('caps the open notes across the whole piece, sharpest first wherever they sit', () => {
+    const long = [1, 2, 3, 4].map((i) => `# Part ${i}\n${'word '.repeat(100)}\n`).join('\n')
+    const starts = [1, 2, 3, 4].map((i) => long.indexOf(`# Part ${i}`))
+    // Three notes a section fit each section's budget: twelve in all. Part 4's are high, part 1's medium, the rest low.
+    const severity = ['medium', 'low', 'low', 'high'] as const
+    const added = starts.flatMap((s, p) => [10, 20, 30].map((d) => note({ id: `p${p + 1}-${d}`, severity: severity[p], anchor: { from: s + d, to: s + d + 1 } })))
+    const kept = withinBudget(long, [note({ anchor: null })], added, 'line').map((x) => x.id)
+    // One open note about the whole piece leaves seven: part 4's three, part 1's three, then the earliest low.
+    expect(kept).toEqual(['p1-10', 'p1-20', 'p1-30', 'p2-10', 'p4-10', 'p4-20', 'p4-30'])
+  })
+
   it('passes notes of another depth through untouched', () => {
     const added = [note({ kind: 'flow' }), note({ kind: 'flow' }), note({ kind: 'flow' }), note({ kind: 'flow' })]
     expect(withinBudget(doc, [], added, 'line')).toEqual(added)

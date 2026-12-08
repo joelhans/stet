@@ -54,12 +54,15 @@ export const atDepth = (kind: NoteKind, depth: Depth): boolean => DEPTH_OF_KIND[
  * the same numbers as the most it may return from a read, and the app drops
  * what a later read raises beyond them (highest severity first), so a long
  * session of pauses never piles notes up: the writer sees a few sharp notes
- * per section, and more only once they have closed those.
+ * per section, and more only once they have closed those. `PIECE_BUDGET`
+ * caps the open notes across the whole draft as well, so a long piece hands
+ * back the set an editor would, not a few per section times eight sections.
  */
 export const SECTION_BUDGET = { clarity: 3, copy: 3 } as const
 export type Lane = keyof typeof SECTION_BUDGET
 export const laneOf = (kind: NoteKind): Lane => (kind === 'copy' ? 'copy' : 'clarity')
 export const WHOLE_BUDGET = 3
+export const PIECE_BUDGET = 8
 
 /**
  * The reader's impression of the whole piece from a Shape read (the critique

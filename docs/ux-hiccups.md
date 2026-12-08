@@ -12,13 +12,6 @@ judgment (those go in `wrong-notes.md`) and not new features (those go in
   Expected: the row fits the score and "Point N of M", or drops the
   label before it clips it.
 
-- **Line raised 21 notes on one post.** One post (about
-  2,500 words, 8 sections) got 21 open notes in one Line read (20 on
-  v0.5.2), each
-  section within its budget. With the margin open it reads as a wall.
-  Expected: a first Line read hands back a set an editor would, probably
-  a cap across the whole piece as well as per section.
-
 - **Settings is a long, messy modal.** Five provider cards, the model, the
   house guide (its help text squeezed into a narrow column beside the
   button), and Research (folders, MCP servers, a long explanation) all

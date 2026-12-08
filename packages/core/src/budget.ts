@@ -1,4 +1,4 @@
-import { atDepth, laneOf, SECTION_BUDGET, WHOLE_BUDGET, type Depth } from './depth.js'
+import { atDepth, laneOf, PIECE_BUDGET, SECTION_BUDGET, WHOLE_BUDGET, type Depth } from './depth.js'
 import type { Note } from './note.js'
 import { splitSections } from './sections.js'
 
@@ -7,7 +7,8 @@ const rank: Record<Note['severity'], number> = { high: 0, medium: 1, low: 2 }
 /**
  * Which of the notes a read just raised fit beside the ones already open: at
  * most `SECTION_BUDGET[lane]` open notes of each lane at this depth in any
- * one section of `doc`, and `WHOLE_BUDGET` about the piece as a whole. Within a budget the
+ * one section of `doc`, `WHOLE_BUDGET` about the piece as a whole, and
+ * `PIECE_BUDGET` open across the draft in all. Within a budget the
  * highest severity wins, then the earliest in the draft. Notes of another
  * depth pass through untouched: they are out of sight until the writer
  * steps there, and that step reads afresh. The ones that return keep the
@@ -25,11 +26,13 @@ export function withinBudget(doc: string, existing: Note[], added: Note[], depth
     return `section:${i}:${laneOf(note.kind)}`
   }
   const room = new Map<string, number>()
+  let total = PIECE_BUDGET
   const roomAt = (place: string) => room.get(place) ?? (place === 'whole' ? WHOLE_BUDGET : SECTION_BUDGET[place.split(':')[2] as keyof typeof SECTION_BUDGET])
   for (const n of existing) {
     if (n.status !== 'open' || !atDepth(n.kind, depth)) continue
     const place = placeOf(n)
     room.set(place, roomAt(place) - 1)
+    total--
   }
   const candidates = added
     .filter((n) => atDepth(n.kind, depth))
@@ -38,8 +41,9 @@ export function withinBudget(doc: string, existing: Note[], added: Note[], depth
   for (const n of candidates) {
     const place = placeOf(n)
     const left = roomAt(place)
-    if (left <= 0) continue
+    if (left <= 0 || total <= 0) continue
     room.set(place, left - 1)
+    total--
     kept.add(n.id)
   }
   return added.filter((n) => !atDepth(n.kind, depth) || kept.has(n.id))
