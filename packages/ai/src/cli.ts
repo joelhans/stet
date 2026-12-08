@@ -100,6 +100,45 @@ export function failureLabel(e: unknown): string {
   return 'Read failed'
 }
 
+/** Where a CLI stands before Stet asks it to read: installed or not, and signed in or not. */
+export interface CliLogin {
+  /** The version it reports, or null when it is not installed. */
+  version: string | null
+  /** Null when this version cannot say (too old for its status command). */
+  signedIn: boolean | null
+  /** When a stored claude.ai login ends (`claude auth status`, 2.1.318 and later), else null. */
+  expiresAt: string | null
+}
+
+/** The command that signs each CLI in, run once in a terminal. */
+export const LOGIN_COMMAND = LOGIN
+
+/**
+ * `claude auth status` and `codex login status` exit 0 when signed in and 1
+ * when not, without a model call, so this is free to run on every launch.
+ * Claude's prints JSON with `loginExpiresAt`.
+ */
+export async function checkLogin(runner: CommandRunner, program: 'claude' | 'codex'): Promise<CliLogin> {
+  const version = await runner.detect(program)
+  if (version === null) return { version, signedIn: null, expiresAt: null }
+  const res = await runner.run({ program, args: program === 'claude' ? ['auth', 'status'] : ['login', 'status'] })
+  return { version, ...parseLoginStatus(res) }
+}
+
+export function parseLoginStatus(res: CommandResult): Pick<CliLogin, 'signedIn' | 'expiresAt'> {
+  const said = `${res.stdout}\n${res.stderr}`
+  // A version from before the status command: it can still read, it just cannot say.
+  if (res.code !== 0 && /unknown (command|option|argument)|unrecognized|unexpected argument|no such command/i.test(said)) return { signedIn: null, expiresAt: null }
+  let expiresAt: string | null = null
+  try {
+    const status = JSON.parse(res.stdout) as { loginExpiresAt?: unknown }
+    if (typeof status.loginExpiresAt === 'string') expiresAt = status.loginExpiresAt
+  } catch {
+    /* codex prints a line of text */
+  }
+  return { signedIn: res.code === 0, expiresAt }
+}
+
 /** A non-zero exit: a fixable failure in plain words, else the CLI's own. */
 export function exitError(program: 'claude' | 'codex', res: CommandResult): ModelError {
   const said = `${res.stderr}\n${res.stdout}`.trim()

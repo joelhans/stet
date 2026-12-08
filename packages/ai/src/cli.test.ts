@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cliTrouble, createClaudeCliClient, createCodexCliClient, failureLabel, renderInput, SIGNED_OUT, USAGE_LIMIT, type CommandRequest, type CommandResult, type CommandRunner } from './cli.js'
+import { checkLogin, cliTrouble, createClaudeCliClient, createCodexCliClient, failureLabel, renderInput, SIGNED_OUT, USAGE_LIMIT, type CommandRequest, type CommandResult, type CommandRunner } from './cli.js'
 
 const schema = { name: 'notes', schema: { type: 'object', required: ['notes'], properties: { notes: { type: 'array' } } } }
 
@@ -101,6 +101,21 @@ describe('cliTrouble', () => {
     )
     expect(cliTrouble('codex', 'Not logged in. Please run `codex login`.')?.message).toBe('Sign in to Codex again: run `codex login` in a terminal, then Read again.')
     expect(cliTrouble('codex', 'stream disconnected before completion')).toBeNull()
+  })
+})
+
+describe('checkLogin', () => {
+  const runner = (detect: string | null, res: Partial<CommandResult>): CommandRunner => ({
+    detect: async () => detect,
+    run: async () => ({ code: 0, stdout: '', stderr: '', files: {}, ...res }),
+  })
+  it('tells installed from signed in, and reads when a claude login ends', async () => {
+    expect(await checkLogin(runner(null, {}), 'claude')).toEqual({ version: null, signedIn: null, expiresAt: null })
+    const signedIn = runner('2.1.320 (Claude Code)', { stdout: JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', loginExpiresAt: '2026-12-20T10:00:00.000Z' }) })
+    expect(await checkLogin(signedIn, 'claude')).toEqual({ version: '2.1.320 (Claude Code)', signedIn: true, expiresAt: '2026-12-20T10:00:00.000Z' })
+    expect(await checkLogin(runner('codex-cli 0.80.0', { code: 1, stderr: 'Not logged in' }), 'codex')).toMatchObject({ signedIn: false })
+    // A version from before the status command can still read; Stet just cannot tell.
+    expect(await checkLogin(runner('1.0.0', { code: 1, stderr: "error: unknown command 'auth'" }), 'claude')).toMatchObject({ signedIn: null })
   })
 })
 

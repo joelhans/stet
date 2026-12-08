@@ -52,6 +52,8 @@ import { NoteMargin, type LineBubble } from './lib/NoteBubble.js'
 import { CARD_DEFAULT, loadCardWidth, loadDraftWidth, loadMarginOpen, saveCardWidth, saveDraftWidth, saveMarginOpen } from './lib/marginStore.js'
 import type { NoteContext } from './lib/NoteCard.js'
 import { SettingsPage } from './lib/SettingsPage.js'
+import { Welcome } from './lib/Welcome.js'
+import { SAMPLE_BRIEF, SAMPLE_NAME, SAMPLE_TEXT, samplePath } from './lib/sample.js'
 import { startCritiqueLoop, type CritiqueLoop, type CritiqueStatus } from './lib/critique.js'
 import { draftFontFamily, lineWidthCh, loadSettings, readGuide, saveSettings, type Settings } from './lib/settings.js'
 import { applyTheme } from './lib/theme.js'
@@ -191,6 +193,8 @@ export function App() {
 
   const [settings, setSettings] = useState<Settings | null>(null)
   const [showSettings, setShowSettings] = useState(false)
+  /** The first-run screen: on a first launch only (nothing opened before, never closed). */
+  const [showWelcome, setShowWelcome] = useState(false)
   /** Program of the chosen CLI provider when it is not on PATH; the app then runs offline instead of failing every critique. */
   const [missingProgram, setMissingProgram] = useState<string | null>(null)
 
@@ -276,6 +280,8 @@ export function App() {
       setCardChosen(await loadCardWidth())
       setDraftChosen(await loadDraftWidth())
       if (!(recents[0] && (await openPath(recents[0].path)))) setBrief((await loadBrief(latest.current.file)) ?? emptyBrief())
+      // Someone who has opened a file before is past the first run.
+      if (!recents.length && !(await platform.store.get('welcomed'))) setShowWelcome(true)
       setBooted(true)
     })()
     return () => {
@@ -1345,6 +1351,22 @@ export function App() {
     view.current?.dispatch({ effects: setNoteStatus.of({ id: note.id, status }) })
   }
 
+  function closeWelcome() {
+    setShowWelcome(false)
+    void platform.store.set('welcomed', '1')
+    // The writer may have installed a CLI while the screen was up.
+    if (latest.current.settings) void checkProgram(latest.current.settings)
+  }
+
+  /** The sample draft with its brief, ready for a first Shape read. It keeps its notes and passes like any file. */
+  async function openSample() {
+    closeWelcome()
+    const path = await samplePath()
+    const key = fileKey(path, SAMPLE_NAME)
+    if (!(await loadBrief(key))) await saveBrief(key, SAMPLE_BRIEF)
+    await show(SAMPLE_NAME, path, path && platform.files ? await platform.files.read(path) : SAMPLE_TEXT)
+  }
+
   async function open() {
     const file = await platform.openFile()
     if (!file) return
@@ -1947,6 +1969,18 @@ export function App() {
 
       {showOpenPr && <OpenPrDialog onOpen={openPr} onClose={() => setShowOpenPr(false)} />}
       {showCommit && prFile && <CommitDialog file={prFile} onCommit={commitPr} onClose={() => setShowCommit(false)} />}
+      {showWelcome && settings && (
+        <Welcome
+          provider={settings.provider}
+          onPick={(provider) => void onSaveSettings({ ...settings, provider, model: providerPreset(provider).defaultModel })}
+          onSample={() => void openSample()}
+          onOpen={() => {
+            closeWelcome()
+            void open()
+          }}
+          onClose={closeWelcome}
+        />
+      )}
       {showSettings && settings && (
         <SettingsPage
           settings={settings}
