@@ -73,6 +73,21 @@ export interface ShapePass {
    * "What works" on its letter. The model never reads for it again.
    */
   compare?: { against: number; before: number | null; answered: Answered[]; lost: Finding[]; added: Finding[] }
+  /**
+   * A planned pass: the id of the plan (talk.ts) it came from, agreed in a
+   * talk. Its points are fixed: the model never reads for it, and its score
+   * comes from `scorePass` when the writer first opens one of its points.
+   */
+  plan?: string
+}
+
+/** The discussion key of the talk that plans the passes; one per draft. */
+export const TALK_KEY = 'talk'
+
+/** The next pass of the same plan with a point still open, after this one; none when the plan is worked or the pass is not planned. */
+export const nextPlanned = (pass: ShapePass, passes: ShapePass[]): ShapePass | undefined => {
+  const planned = pass.plan ? passes.filter((p) => p.plan === pass.plan) : []
+  return planned.slice(planned.indexOf(pass) + 1).find((p) => p.points.some((x) => x.status === 'open'))
 }
 
 /** The point the card works on: the one last opened while it is open, else the first open one, else the first. */

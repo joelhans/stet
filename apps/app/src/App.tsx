@@ -31,6 +31,10 @@ import {
   nextDiscussionTurn,
   pointTurn,
   rescore,
+  scorePass,
+  talkTurn,
+  proposePlan,
+  type Plan,
   splitFeedback,
   compareDrafts,
   type Yardstick,
@@ -61,7 +65,7 @@ import { loadBrief, saveBrief } from './lib/briefStore.js'
 import { draftsOf, MOVED_WORDS, startDraft as setDraftAside, wordCount, wordsChanged, type Draft } from './lib/drafts.js'
 import { preambleEnd } from './editor/preamble.js'
 import { DraftPane } from './lib/DraftPane.js'
-import { briefKey, currentPoint, DEFAULT_DEPTH, fileKey, loadSession, newPass, passTarget, pieceKey, readKey, reanchor, saveSession, type BriefReview, type ShapePass } from './lib/sessionStore.js'
+import { briefKey, currentPoint, DEFAULT_DEPTH, fileKey, loadSession, newPass, passTarget, pieceKey, readKey, reanchor, saveSession, TALK_KEY, type BriefReview, type ShapePass } from './lib/sessionStore.js'
 import { fileNameOf, forgetRecent, loadRecent, rememberRecent, shortDir, type RecentFile } from './lib/recentStore.js'
 import { commitFile, fetchFile, type PrFile, type PullRequest } from './lib/github.js'
 import { loadPrFile, savePrFile, workingCopyPath } from './lib/prStore.js'
@@ -101,6 +105,9 @@ const CARD_MAX = 760
 const CARD_GAP = 40
 /** The line between the drafts. */
 const DIVIDER = 6
+
+/** What the Shape card shows: a pass's letter, one of its points, the talk that plans the passes, or the plan it ended in. */
+type CardFace = 'letter' | 'point' | 'talk' | 'plan'
 
 export function App() {
   const view = useRef<EditorView | null>(null)
@@ -209,7 +216,7 @@ export function App() {
   /** The brief letter is open above the pill. */
   /** The Shape card is out (it shows only at Shape), and which face it shows: the letter, or the point the pass is on. */
   const [cardOpen, setCardOpen] = useState(true)
-  const [cardFace, setCardFace] = useState<'letter' | 'point'>('letter')
+  const [cardFace, setCardFace] = useState<CardFace>('letter')
   /** The reader's questions about the brief, kept per file; and whether it is reading the brief now. */
   const [briefReview, setBriefReview] = useState<BriefReview>({ reviewed: '', questions: [] })
   const [reviewingBrief, setReviewingBrief] = useState(false)
@@ -493,7 +500,7 @@ export function App() {
         // A first pass the writer has not yet said anything about waits for them to.
         // A person's pass is their feedback, not a read: the model never reads for it. Nor for a first pass not yet asked.
         const on = l.passes.find((p) => p.id === l.activePass)
-        if (l.depth === 'shape' && (on?.unasked || on?.source || on?.compare)) return heuristicCritic
+        if (l.depth === 'shape' && (on?.unasked || on?.source || on?.compare || on?.plan)) return heuristicCritic
         const c = readAnyway.current && l.modelCritic ? l.modelCritic : l.critic
         if (asked || c !== l.modelCritic) return c
         return l.read[readKey(l.depth, l.activePass)] === briefKey(l.brief) ? heuristicCritic : c
@@ -912,6 +919,97 @@ export function App() {
   }
 
   /**
+   * Talk the draft through with Stet before any pass (`talkTurn`), or have
+   * it plan the passes the talk calls for (`proposePlan`): the writer's
+   * message joins the talk, and a plan turns the card to it. A message sent
+   * from the plan asks for the plan again, changed.
+   */
+  async function talk(text: string, mode: 'talk' | 'plan') {
+    const c = latest.current.client
+    if (!c) return
+    discussAbort.current?.abort()
+    const controller = new AbortController()
+    discussAbort.current = controller
+    const sent: DiscussionMessage[] = [...(latest.current.discussions[TALK_KEY] ?? []), ...(text.trim() ? [{ role: 'writer' as const, text: text.trim() }] : [])]
+    setDiscussions((d) => ({ ...d, [TALK_KEY]: sent }))
+    latest.current.discussions = { ...latest.current.discussions, [TALK_KEY]: sent }
+    setDiscussErrors((e) => ({ ...e, [TALK_KEY]: '' }))
+    setDiscussBusy(TALK_KEY)
+    try {
+      const opts = { transcript: sent, doc: proseOf(view.current?.state.doc.toString() ?? ''), brief: latest.current.hasBrief ? latest.current.brief : null, signal: controller.signal }
+      const reply = mode === 'plan' ? await proposePlan(c, opts) : await talkTurn(c, { ...opts, canLookUp: canLookUp() })
+      if (controller.signal.aborted) return
+      const thread = [...(latest.current.discussions[TALK_KEY] ?? sent), reply]
+      setDiscussions((d) => ({ ...d, [TALK_KEY]: thread }))
+      latest.current.discussions = { ...latest.current.discussions, [TALK_KEY]: thread }
+      if (reply.plan) setCardFace('plan')
+      if (reply.suggestLookup) void lookUp(TALK_KEY, null, reply.suggestLookup)
+    } catch (e) {
+      if (!controller.signal.aborted) setDiscussErrors((errs) => ({ ...errs, [TALK_KEY]: errorText(e) }))
+    } finally {
+      if (discussAbort.current === controller) setDiscussBusy(null)
+    }
+  }
+
+  /** A plan's passes, their points fixed and found in the draft as it is now. */
+  function passesOf(plan: Plan, doc: string): ShapePass[] {
+    return plan.passes.map((x) => ({ ...newPass(x.focus), label: x.label, plan: plan.id, points: anchorSpots(doc, pointsFromLetter(x.points)) }))
+  }
+
+  /**
+   * Make a plan's passes and open the first one's first point. They replace
+   * a first pass not yet asked, and another plan's passes with no point done
+   * yet; everything else stays. A plan already made opens where it stands.
+   */
+  function acceptPlan(plan: Plan) {
+    const made = latest.current.passes.filter((p) => p.plan === plan.id)
+    if (made.length) {
+      const at = made.find((p) => p.points.some((x) => x.status === 'open')) ?? made[0]!
+      selectPass(at.id)
+      openPoint((currentPoint(at) ?? at.points[0])!.id)
+      return
+    }
+    const fresh = passesOf(plan, view.current?.state.doc.toString() ?? '')
+    const kept = latest.current.passes.filter((p) => !(p.unasked && !p.points.length) && !(p.plan && p.points.every((x) => x.status === 'open')))
+    const all = [...kept, ...fresh]
+    setPasses(all)
+    latest.current.passes = all
+    selectPass(fresh[0]!.id)
+    view.current?.dispatch({ effects: setNotesPass.of(fresh[0]!.id) })
+    openPoint(fresh[0]!.points[0]!.id)
+  }
+
+  /**
+   * A planned pass gets no read, so Stet scores the draft against it
+   * (`scorePass`) the first time the writer opens one of its points: one
+   * small call that fills the dots. Points closing re-score it as usual.
+   */
+  const scoredPlanned = useRef(new Set<string>())
+  async function scorePlanned(passId: string) {
+    const c = latest.current.client
+    const pass = latest.current.passes.find((p) => p.id === passId)
+    if (!c || !pass || pass.impression) return
+    setRescoring(passId)
+    try {
+      const next = await scorePass(c, {
+        doc: proseOf(view.current?.state.doc.toString() ?? ''),
+        brief: latest.current.hasBrief ? latest.current.brief : null,
+        focus: pass.focus,
+        points: pass.points.map(({ text, status }) => ({ text, status })),
+        target: passTarget(pass),
+      })
+      const impression = { depth: 'shape' as const, works: [], points: pass.points.map((x) => ({ text: x.text, quotes: x.spots.map((y) => y.quote) })), ...next }
+      setPasses((all) => all.map((p) => (p.id === passId && !p.impression ? { ...p, impression } : p)))
+      latest.current.passes = latest.current.passes.map((p) => (p.id === passId && !p.impression ? { ...p, impression } : p))
+    } catch (e) {
+      scoredPlanned.current.delete(passId)
+      console.error(e)
+    } finally {
+      setRescoring((r) => (r === passId ? null : r))
+    }
+  }
+
+  /**
    * A pass from what another person said: Stet splits it into points in
    * their order and finds where each lands, and the card turns to it. No
    * read and no score. A first pass not yet asked becomes this pass.
@@ -941,15 +1039,22 @@ export function App() {
   function answersOf(): Yardstick[] {
     const d = latest.current.drafting
     const last = d.drafts.at(-1)
-    return (last?.passes ?? [])
-      .filter((p) => d.answers.includes(p.id))
-      .flatMap((p): Yardstick[] =>
-        p.source
-          ? [{ kind: 'person', name: p.source.name, said: p.source.feedback }]
-          : p.impression
-            ? [{ kind: 'stet', score: p.impression.score, summary: p.impression.summary, works: p.impression.works, points: p.points.map(({ text, status }) => ({ text, status })) }]
-            : [],
-      )
+    // A draft started from a rewrite plan answers that plan: it was agreed in the last draft's talk.
+    const planId = latest.current.passes.find((p) => p.plan)?.plan
+    const plan = planId ? (last?.discussions[TALK_KEY] ?? []).find((m) => m.plan?.id === planId)?.plan : undefined
+    const planned: Yardstick[] = plan?.rewrite ? [{ kind: 'plan', why: plan.rewrite, passes: plan.passes.map((x) => ({ label: x.label, points: x.points.map((y) => y.text) })) }] : []
+    return [
+      ...planned,
+      ...(last?.passes ?? [])
+        .filter((p) => d.answers.includes(p.id))
+        .flatMap((p): Yardstick[] =>
+          p.source
+            ? [{ kind: 'person', name: p.source.name, said: p.source.feedback }]
+            : p.impression
+              ? [{ kind: 'stet', score: p.impression.score, summary: p.impression.summary, works: p.impression.works, points: p.points.map(({ text, status }) => ({ text, status })) }]
+              : [],
+        ),
+    ]
   }
 
   /** A conversation about the whole piece in a later draft sees the draft set aside and the feedback the new one answers. */
@@ -1060,7 +1165,7 @@ export function App() {
    * words); the reader starts over on it, and the draft just kept opens
    * beside it, at the place the writer was.
    */
-  function startDraft(answers: string[], blank = false) {
+  function startDraft(answers: string[], blank = false, plan?: Plan) {
     const v = view.current
     if (!v) return
     discussAbort.current?.abort()
@@ -1075,10 +1180,10 @@ export function App() {
       { text: v.state.doc.toString(), answers, first, at: new Date().toISOString() },
     )
     paneStart.current = v.lineBlockAtHeight(v.scrollDOM.scrollTop).from
-    setDiscussions({})
-    latest.current.discussions = {}
-    setPasses(next.passes)
-    latest.current.passes = next.passes
+    // A draft started from a rewrite plan carries the talk that made it, and the plan's passes are its passes.
+    const talked: Record<string, DiscussionMessage[]> = plan ? { [TALK_KEY]: l.discussions[TALK_KEY] ?? [] } : {}
+    setDiscussions(talked)
+    latest.current.discussions = talked
     setRead({})
     latest.current.read = {}
     setDrafting(draftsOf(next))
@@ -1088,11 +1193,6 @@ export function App() {
     movedRef.current = false
     setMoved(false)
     setCompareError(null)
-    selectPass(first.id)
-    setDepth(DEFAULT_DEPTH)
-    latest.current.depth = DEFAULT_DEPTH
-    setSelectedId(null)
-    v.dispatch({ effects: [setNotes.of([]), setNotesDepth.of(DEFAULT_DEPTH), setNotesPass.of(first.id)] })
     // A blank draft keeps the frontmatter and imports and clears the prose; Draft 1 is beside it to copy from. Undo brings the text back.
     if (blank) {
       const end = preambleEnd(v.state.doc)
@@ -1100,6 +1200,17 @@ export function App() {
       v.dispatch({ changes: { from: end, to: v.state.doc.length, insert: keep }, selection: { anchor: end + keep.length }, scrollIntoView: true })
       v.focus()
     }
+    const passes = plan ? passesOf(plan, v.state.doc.toString()) : next.passes
+    setPasses(passes)
+    latest.current.passes = passes
+    const on = passes[0]!.id
+    selectPass(on)
+    // The plan stays on the card while the writer rewrites; Start Pass 1 begins the coaching.
+    if (plan) setCardFace('plan')
+    setDepth(DEFAULT_DEPTH)
+    latest.current.depth = DEFAULT_DEPTH
+    setSelectedId(null)
+    v.dispatch({ effects: [setNotes.of([]), setNotesDepth.of(DEFAULT_DEPTH), setNotesPass.of(on)] })
   }
 
   /** Step to Brief to write the brief, or to Shape or Line to have the reader read there now (which puts the brief away). */
@@ -1294,6 +1405,12 @@ export function App() {
     markChecked()
     // Only when the point in hand changes, not on every edit: the mark is mapped through edits.
   }, [workingPoint?.id, editorKey])
+  // A planned pass is scored once the writer opens one of its points.
+  useEffect(() => {
+    if (!workingPoint || !client || !shownPass.plan || shownPass.impression || scoredPlanned.current.has(shownPass.id)) return
+    scoredPlanned.current.add(shownPass.id)
+    void scorePlanned(shownPass.id)
+  }, [workingPoint?.id, shownPass.id, shownPass.impression, client])
   /** Layout ticks matter while a point's passage is marked, to know whether it is in sight. */
   const hereOn = useRef(false)
   hereOn.current = workingPoint !== undefined
@@ -1966,6 +2083,7 @@ export function App() {
               passes={passes}
               cardOpen={cardOpen}
               rewriting={drafting.drafts.length > 0 && passes.length === 1 && !!passes[0]!.unasked ? drafting.draft : null}
+              planning={depth === 'shape' && (cardFace === 'talk' || cardFace === 'plan') ? cardFace : null}
               onToggleCard={toggleCard}
               marginOpen={marginOpen}
               onToggleMargin={toggleMargin}
@@ -2019,6 +2137,11 @@ export function App() {
                     onCompare={() => void compareNow()}
                     onStepToLine={() => changeDepth('line')}
                     onAddPoint={addPoint}
+                    onTalk={() => setCardFace('talk')}
+                    onPlanFace={() => setCardFace('plan')}
+                    onTalkSend={(text, mode) => void talk(text, mode)}
+                    onAcceptPlan={acceptPlan}
+                    onStartPlanDraft={(plan, blank) => startDraft([], blank, plan)}
                     rescoring={rescoring === activePass}
                     about={askAbout}
                     onClearAbout={() => setAskAbout(null)}

@@ -11,7 +11,8 @@ A writing tool where AI critiques and questions but never writes.
   `packages/core/src/note.ts`), a discussion reply
   (`packages/ai/src/discuss.ts`), questions about the brief
   (`packages/ai/src/brief.ts`), or a research answer
-  (`packages/ai/src/research.ts`: facts and the sources they rest on). The reader never writes the brief either: it
+  (`packages/ai/src/research.ts`: facts and the sources they rest on), or a
+  talk reply and the plan of passes it ends in (`packages/ai/src/talk.ts`). The reader never writes the brief either: it
   only asks, and a question that quotes wording the writer never wrote is
   dropped. Notes are unasked for, so a note that
   quotes prose the writer never wrote is dropped (`rejectRewrites`). In a
@@ -79,7 +80,9 @@ A writing tool where AI critiques and questions but never writes.
   run only at `line`.
 - `packages/ai` — model clients (the `claude` and `codex` CLIs), schemas, prompts,
   providers, `discuss.ts` for per-note and whole-post conversations,
-  `point.ts` (`pointTurn`) for working one Shape point with the writer, and
+  `point.ts` (`pointTurn`) for working one Shape point with the writer,
+  `talk.ts` (`talkTurn`, `proposePlan`) for talking a draft through and
+  planning its passes, and
   `brief.ts` (`reviewBrief`): the reader's questions about the brief itself,
   at most one per part (purpose, audience, promise, flow), never about an
   empty part, each one sentence.
@@ -319,7 +322,7 @@ A writing tool where AI critiques and questions but never writes.
   letter, Skip this point for now, Mark done (or Reopen), the points, other
   passes (picking one puts its letter on screen and the next read uses its
   focus; nothing is read just for picking), New pass, and Start over….
-  "New pass" has two tabs. From Stet asks "What do you want from this
+  "New pass" has three tabs. From Stet asks "What do you want from this
   pass?" with a few starter chips written by the app (`FOCUS_STARTERS`)
   and reads. From someone else takes a name and their feedback pasted
   whole, and Stet splits it into points in their order, each with the
@@ -331,7 +334,28 @@ A writing tool where AI critiques and questions but never writes.
   has no score (a person icon, `PassMark`, where the dots go, and the
   pill reads "Dana · Point 1 of 4"), the model never reads for it, and
   Stet works its points as the person meant them (`PointSubject.from`).
-  A person's pass is Shape only. A file's first
+  A person's pass is Shape only.
+  The third tab, Talk it through (also in the pass menu, so it works
+  before a brief), turns the card to a conversation about the draft
+  before any pass (`talkTurn` in `packages/ai/src/talk.ts`, `talk` in
+  App; one per draft, `TALK_KEY` in `Session.discussions`): the writer
+  pastes notes or thinks out loud, and replies run as long as the question
+  needs, laying out options with their costs. When Stet judges it settled
+  it asks (`ready`; Plan the passes or Keep talking). `proposePlan` returns
+  a `Plan` on its reply (`DiscussionMessage.plan`): why this order, at
+  most `MAX_PLAN_PASSES` (3) passes of at most `MAX_POINTS` points with
+  their verbatim passages, one sentence per part of the brief the talk
+  settled differently (only parts the brief has; Open the brief), and,
+  when the talk landed on a different piece, why it is a rewrite. A point,
+  nudge, or reason that hands over wording nobody wrote is dropped. The
+  plan face's box ("Change the plan…") asks for it again. Start Pass 1
+  (`acceptPlan`) makes planned passes (`ShapePass.plan`): their points are
+  fixed, the model never reads for them, and `scorePass` scores one the
+  first time a point of it opens. When a planned pass ends, the card
+  offers "On to Pass N" first (`nextPlanned`). A rewrite plan offers
+  Start Draft N with this plan: the new draft keeps the talk, its passes
+  are the plan's, and the comparison read judges it against the plan (a
+  `plan` `Yardstick`). A file's first
   pass asks the same question before the model reads (`ShapePass.unasked`;
   the pill reads "What should it read for?"), with "Editorial read" as the
   empty answer. A new letter turns the card to it. Once every point is done the

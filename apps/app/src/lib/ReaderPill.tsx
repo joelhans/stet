@@ -52,6 +52,8 @@ export interface ReaderPillProps {
   rewriting: number | null
   /** The model has read Line against the brief as it stands, so no notes means nothing left. */
   lineRead: boolean
+  /** The Shape card is on the talk that plans the passes, or on its plan; null otherwise. */
+  planning?: 'talk' | 'plan' | null
 }
 
 const segment = 'inline-flex items-center gap-1.5 rounded-full border-0 bg-transparent px-2 py-1 text-[12px] hover:border-0 hover:bg-wash'
@@ -76,7 +78,9 @@ export function ReaderPill(p: ReaderPillProps) {
   /** Line has been read and nothing is open: the piece is ready to publish. */
   const publishable = p.lineRead && !p.reading && !p.error && open.length === 0
   /** Where the writer is in the pass's points, or what it waits on. */
-  const where = p.waitingForBrief && !impression && !pass.source ? (
+  const where = p.planning ? (
+    <span>{p.planning === 'talk' ? 'Talking it through' : 'The plan'}</span>
+  ) : p.waitingForBrief && !impression && !pass.source && !pass.plan ? (
     <span className="text-caution">Waiting for a brief</span>
   ) : pass.unasked && p.rewriting !== null ? (
     <span>Rewriting</span>
@@ -132,7 +136,7 @@ export function ReaderPill(p: ReaderPillProps) {
                   aria-expanded={p.cardOpen}
                   title={`${p.cardOpen ? 'Put away' : 'Bring out'} the letter and its points (⌘⇧L)`}
                 >
-                  {(pass.source || pass.impression) && <PassMark pass={pass} />}
+                  {(pass.source || pass.impression) && !p.planning && <PassMark pass={pass} />}
                   <span className="truncate">{where}</span>
                 </button>
               )}

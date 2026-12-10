@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Point } from '@stet/core'
-import type { DiscussionMessage } from '@stet/ai'
+import { latestPlan, type DiscussionMessage, type Plan } from '@stet/ai'
 import { ArrowDown, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Columns2, Ellipsis, MessageCircle, FileText, Plus, RotateCcw, SkipForward, User, X } from 'lucide-react'
 import type { NoteContext } from './NoteCard.js'
 import { Composer, PendingMessage, Thread, ThreadMessage } from './Thread.js'
-import { currentPoint, isReady, passDone, passLabel, pieceKey, type ShapePass } from './sessionStore.js'
+import { currentPoint, isReady, nextPlanned, passDone, passLabel, pieceKey, TALK_KEY, type ShapePass } from './sessionStore.js'
 import type { Draft } from './drafts.js'
 import { Dots } from './Wordmark.js'
 
@@ -49,8 +49,8 @@ export interface ShapeCardProps {
   /** Every Shape pass, oldest first, and the one on screen. */
   passes: ShapePass[]
   activePass: string
-  /** The letter, or the point the pass is on (`ShapePass.current`). */
-  face: 'letter' | 'point'
+  /** The letter, the point the pass is on (`ShapePass.current`), the talk that plans the passes, or its plan. */
+  face: 'letter' | 'point' | 'talk' | 'plan'
   /** The critic is reading now, and what went wrong on the last read, if anything. */
   reading: boolean
   error: { label: string; text: string } | null
@@ -108,6 +108,15 @@ export interface ShapeCardProps {
   /** A passage the writer selected in the earlier draft to ask about, waiting for their question. */
   about: AskAbout | null
   onClearAbout: () => void
+  /** Turn the card to the talk, or to the plan it ended in. */
+  onTalk: () => void
+  onPlanFace: () => void
+  /** Say something in the talk, or ask for the plan (again, changed by what the writer says). */
+  onTalkSend: (text: string, mode: 'talk' | 'plan') => void
+  /** Make the plan's passes here and open Pass 1's first point; a plan already made opens where it stands. */
+  onAcceptPlan: (plan: Plan) => void
+  /** Start the next draft with a rewrite plan: its passes are the new draft's. */
+  onStartPlanDraft: (plan: Plan, blank: boolean) => void
 }
 
 export type AskAbout = { draft: number; quote: string }
@@ -210,6 +219,16 @@ export function ShapeCard(p: ShapeCardProps) {
   const point = points.find((x) => x.id === pass.current) ?? resume
   const onPoint = p.face === 'point' && !!point
   const pointId = onPoint ? point.id : null
+  /** The talk that plans the passes, and the plan it last ended in. */
+  const talkMsgs = p.ctx.discussions[TALK_KEY] ?? []
+  const plan = latestPlan(talkMsgs)
+  const talkBusy = p.ctx.busyKey === TALK_KEY || p.ctx.researchKey === TALK_KEY
+  /** The card is on the talk or on its plan (the plan face falls back to the talk until there is one); a question or a draft being started takes the card over. */
+  const planningFace =
+    (p.face === 'talk' || p.face === 'plan') && newFocus === null && !answering && !looking && !confirmingReset ? (p.face === 'plan' && plan ? 'plan' : 'talk') : null
+  /** This plan's passes, once made here. */
+  const made = plan ? p.passes.filter((x) => x.plan === plan.id) : []
+  const planCount = plan ? plan.passes.reduce((n, x) => n + x.points.length, 0) : 0
   useEffect(() => {
     setAllTalk(false)
     setReply('')
@@ -298,10 +317,17 @@ export function ShapeCard(p: ShapeCardProps) {
   /** The question is showing: a new pass, or the first pass, which waits to be asked once there is something to read against. */
   const asking = !rewriting && (newFocus !== null || (!!pass.unasked && !p.waitingForBrief))
   /** New pass reads for a focus (From Stet) or splits what someone else said (From someone else). */
-  const [from, setFrom] = useState<'stet' | 'person'>('stet')
+  const [from, setFrom] = useState<'stet' | 'person' | 'talk'>('stet')
   const [who, setWho] = useState('')
   const [said, setSaid] = useState('')
   const [splitting, setSplitting] = useState(false)
+  /** The first thing the writer says in a talk, typed in New pass. */
+  const [talkStart, setTalkStart] = useState('')
+  /** A rewrite plan the writer is starting the next draft with, while they pick where it starts from. */
+  const [planDraft, setPlanDraft] = useState<Plan | null>(null)
+  const [planReply, setPlanReply] = useState('')
+  /** The talk's length when the writer said Keep talking: the offer to plan stays away until Stet offers again. */
+  const [keptAt, setKeptAt] = useState(-1)
   const [splitError, setSplitError] = useState<string | null>(null)
   const startReview = async () => {
     if (!who.trim() || !said.trim() || splitting) return
@@ -348,7 +374,11 @@ export function ShapeCard(p: ShapeCardProps) {
           ) : (
             <>
               <span className="truncate">
-                Pass {passIndex + 1} · {passLabel(pass)}
+                {planningFace === 'talk'
+                  ? 'Talking it through'
+                  : planningFace === 'plan'
+                    ? `The plan · ${plan!.passes.length} ${plan!.passes.length === 1 ? 'pass' : 'passes'}, ${planCount} ${planCount === 1 ? 'point' : 'points'}`
+                    : `Pass ${passIndex + 1} · ${passLabel(pass)}`}
               </span>
               <ChevronDown size={12} className="shrink-0" aria-hidden="true" />
             </>
@@ -356,7 +386,7 @@ export function ShapeCard(p: ShapeCardProps) {
         </button>
         <span className="flex-1" />
       </div>
-      {points.length > 0 && !asking && (
+      {points.length > 0 && !asking && !planningFace && (
         <div className="mt-2 flex gap-1">
           {points.map((x, i) => (
             <button
@@ -400,6 +430,22 @@ export function ShapeCard(p: ShapeCardProps) {
               <div className="my-1 h-px bg-line" />
             </>
           )}
+          {plan && planningFace !== 'plan' && (
+            <button className={menuItem} role="menuitem" onClick={pick(p.onPlanFace)}>
+              <FileText size={13} className="text-muted" aria-hidden="true" /> The plan
+            </button>
+          )}
+          {planningFace !== 'talk' && !rewriting && (
+            <button className={menuItem} role="menuitem" onClick={pick(p.onTalk)}>
+              <MessageCircle size={13} className="text-muted" aria-hidden="true" /> {talkMsgs.length ? 'Talk it through again' : 'Talk it through'}
+            </button>
+          )}
+          {planningFace && (
+            <button className={menuItem} role="menuitem" onClick={pick(p.onOpenLetter)}>
+              <ChevronLeft size={13} className="text-muted" aria-hidden="true" /> Back to Pass {passIndex + 1} · {passLabel(pass)}
+            </button>
+          )}
+          {(plan || planningFace) && <div className="my-1 h-px bg-line" />}
           {p.passes.length > 1 && <p className={`m-0 px-2.5 pt-1 ${label} text-[10px]`}>Other passes</p>}
           {p.passes.map((x, i) =>
             x.id === pass.id ? null : (
@@ -537,7 +583,7 @@ export function ShapeCard(p: ShapeCardProps) {
       Cancel
     </button>
   )
-  const tab = (which: 'stet' | 'person', text: string) => (
+  const tab = (which: 'stet' | 'person' | 'talk', text: string) => (
     <button
       role="tab"
       aria-selected={from === which}
@@ -552,8 +598,29 @@ export function ShapeCard(p: ShapeCardProps) {
       <span className="inline-flex w-fit gap-0.5 rounded-lg bg-wash p-0.5" role="tablist" aria-label="Where this pass comes from">
         {tab('stet', 'From Stet')}
         {tab('person', 'From someone else')}
+        {tab('talk', 'Talk it through')}
       </span>
-      {from === 'stet' ? (
+      {from === 'talk' ? (
+        <>
+          <p className="m-0 text-[14px] leading-[1.4]">What do you want from the next draft?</p>
+          <p className="m-0 text-[12px] leading-[1.45] text-muted">Paste call notes or feedback, or think out loud about the reader and the argument. When it settles, Stet plans the passes and coaches you through them.</p>
+          <Composer
+            value={talkStart}
+            onChange={setTalkStart}
+            placeholder={p.ctx.canDiscuss ? 'Talk about what you want from the next draft…' : 'Set up a model to talk with the reader.'}
+            disabled={!p.ctx.canDiscuss}
+            onSend={() => {
+              if (!talkStart.trim()) return
+              p.onTalkSend(talkStart, 'talk')
+              setTalkStart('')
+              setNewFocus(null)
+              setFrom('stet')
+              p.onTalk()
+            }}
+          />
+          <span className="mt-1 flex gap-1.5">{cancel}</span>
+        </>
+      ) : from === 'stet' ? (
         <>
           {compareOffer}
           <p className="m-0 text-[14px] leading-[1.4]">What do you want from this pass?</p>
@@ -613,6 +680,32 @@ export function ShapeCard(p: ShapeCardProps) {
     </div>
   )
 
+  /** A planned pass whose points are all done hands over to the next pass of its plan, first. */
+  const onward = points.length > 0 && points.every((x) => x.status === 'done') ? nextPlanned(pass, p.passes) : undefined
+  const onwardBox = onward && (
+    <div className="mt-4 grid gap-2.5 rounded-lg bg-done-soft px-3 py-3">
+      <p className="m-0 inline-flex items-center gap-1.5 text-[14px] font-semibold">
+        <span className="inline-flex size-[18px] items-center justify-center rounded-full bg-done text-white">
+          <Check size={12} strokeWidth={3} aria-hidden="true" />
+        </span>
+        Pass {passIndex + 1} is done
+      </p>
+      <p className="m-0 leading-[1.5]">
+        Next in the plan: {passLabel(onward)}, {onward.points.length} {onward.points.length === 1 ? 'point' : 'points'}.
+      </p>
+      <span>
+        <button
+          className={go}
+          onClick={() => {
+            p.onSelectPass(onward.id)
+            p.onOpenPoint((currentPoint(onward) ?? onward.points[0]!).id)
+          }}
+        >
+          On to Pass {p.passes.indexOf(onward) + 1} · {passLabel(onward)} <ChevronRight size={12} aria-hidden="true" />
+        </button>
+      </span>
+    </div>
+  )
   /** Stet scores this pass 5 with nothing left: the pass ends on that. Line is the way on once no other pass has a point open either. */
   const done = passDone(pass)
   const ready = isReady(pass, p.passes)
@@ -641,13 +734,13 @@ export function ShapeCard(p: ShapeCardProps) {
       <p className={`m-0 ${label}`}>What keeps it at {impression!.score}</p>
       <p className="m-0 leading-[1.5]">{held}</p>
       <span>
-        <button className={go} onClick={() => p.onAddPoint(held)}>
+        <button className={onward ? 'inline-flex items-center gap-1' : go} onClick={() => p.onAddPoint(held)}>
           Work on it <ChevronRight size={12} aria-hidden="true" />
         </button>
       </span>
     </div>
   )
-  const finished = done ? (
+  const finishedRest = done ? (
     <div className="mt-4 grid gap-2.5 rounded-lg bg-done-soft px-3 py-3">
       <p className="m-0 inline-flex items-center gap-1.5 text-[14px] font-semibold">
         <span className="inline-flex size-[18px] items-center justify-center rounded-full bg-done text-white">
@@ -674,16 +767,25 @@ export function ShapeCard(p: ShapeCardProps) {
     <>
     {scoring}
     {heldBox}
+    {!onward && (
     <div className="mt-3 grid gap-2.5">
       <p className="m-0 text-muted">{points.length ? 'Every point in this pass is done.' : 'Nothing to work on in this pass.'}</p>
       <span className="flex flex-wrap gap-1.5">
-        {newPassButton(!(pass.impression?.held && !pass.source))}
+        {newPassButton(!onward && !(pass.impression?.held && !pass.source))}
         {lineButton(false)}
         <button className="inline-flex items-center gap-1" onClick={() => askDraft([pass.id])}>
           <Columns2 size={12} aria-hidden="true" /> Start draft {p.draft + 1}…
         </button>
       </span>
     </div>
+    )}
+    </>
+  )
+
+  const finished = (
+    <>
+      {onwardBox}
+      {finishedRest}
     </>
   )
 
@@ -1058,10 +1160,212 @@ export function ShapeCard(p: ShapeCardProps) {
     </>
   )
 
+  /** Stet thinks it is time to plan and asked; Plan the passes or Keep talking, as the talk's last word. */
+  const lastTalk = talkMsgs.at(-1)
+  const planOffer = !talkBusy && lastTalk?.role === 'reader' && lastTalk.ready && keptAt !== talkMsgs.length && (
+    <li className="max-w-[92%] justify-self-start rounded-lg bg-accent-soft px-2.5 py-1.5 leading-[1.45]">
+      Ready to plan the passes?
+      <span className="mt-2 flex flex-wrap gap-1.5">
+        <button className={go} onClick={() => p.onTalkSend('', 'plan')}>
+          Plan the passes <ChevronRight size={12} aria-hidden="true" />
+        </button>
+        <button className={quiet} onClick={() => setKeptAt(talkMsgs.length)}>
+          Keep talking
+        </button>
+      </span>
+    </li>
+  )
+  const talkFace = (
+    <>
+      {!talkBusy && !planOffer && (plan || talkMsgs.some((m) => m.role === 'reader')) && (
+        <span className="mt-2 flex flex-wrap gap-1.5 text-[12px]">
+          {plan && (
+            <button className={`${quiet} px-1.5 py-0.5`} onClick={p.onPlanFace}>
+              Back to the plan
+            </button>
+          )}
+          <button className={`${quiet} px-1.5 py-0.5`} onClick={() => p.onTalkSend('', 'plan')} disabled={!p.ctx.canDiscuss}>
+            {plan ? 'Plan again' : 'Plan the passes'}
+          </button>
+        </span>
+      )}
+      <div className="mt-2 flex min-h-0 flex-col">
+        <Thread
+          fill
+          messages={talkMsgs}
+          busy={p.ctx.busyKey === TALK_KEY}
+          researching={p.ctx.researchKey === TALK_KEY}
+          error={p.ctx.errors[TALK_KEY] || null}
+          canSend={p.ctx.canDiscuss}
+          placeholder="Talk about what you want from the next draft…"
+          onSend={(text) => p.onTalkSend(text, 'talk')}
+          onStopLookup={p.ctx.onStopLookup}
+          footer={planOffer || undefined}
+        />
+      </div>
+    </>
+  )
+
+  /** The plan's reply: Stet's words introducing it, or saying what moved, and the writer's request before it. */
+  const planAt = plan ? talkMsgs.map((m) => m.plan?.id).lastIndexOf(plan.id) : -1
+  const asked = planAt > 0 && talkMsgs[planAt - 1]!.role === 'writer' ? talkMsgs[planAt - 1]! : null
+  const afterPlan = talkMsgs.slice(planAt + 1)
+  const planFace = plan && (
+    <div className="mt-3 grid gap-3">
+      {fold(false, p.onTalk, (
+        <>
+          <MessageCircle size={13} className="text-muted" aria-hidden="true" /> Talking with Stet
+          <span className="text-muted">· {talkMsgs.length} {talkMsgs.length === 1 ? 'message' : 'messages'}</span>
+        </>
+      ))}
+      <ol className="m-0 grid gap-1.5">
+        {asked && <ThreadMessage m={asked} />}
+        <ThreadMessage m={{ ...talkMsgs[planAt]!, plan: undefined }} />
+      </ol>
+      {plan.rewrite && !made.length && (
+        <div className="grid gap-1 rounded-lg bg-wash px-3 py-2.5">
+          <p className={`m-0 ${label}`}>This is a new draft</p>
+          <p className="m-0 leading-[1.5]">{plan.rewrite}</p>
+        </div>
+      )}
+      {plan.why && <p className="m-0 leading-[1.5]">{plan.why}</p>}
+      {plan.brief.length > 0 && (
+        <div className="grid gap-2 rounded-lg bg-accent-soft px-3 py-2.5">
+          {plan.brief.map((b) => (
+            <p key={b.part} className="m-0 leading-[1.5]">
+              {b.text}
+            </p>
+          ))}
+          <span>
+            <button onClick={p.onWriteBrief} title="Open the brief (⌘⇧B)">
+              Open the brief
+            </button>
+          </span>
+        </div>
+      )}
+      {plan.passes.map((x, i) => (
+        <div key={i}>
+          <p className="m-0 mb-1 text-[13px] font-semibold">
+            <span className="font-normal text-muted">Pass {i + 1}</span> {x.label}
+          </p>
+          <div className="grid gap-1.5">
+            {x.points.map((y, j) => {
+              const done = made[i]?.points[j]?.status === 'done'
+              return (
+                <p key={j} className="m-0 flex items-start gap-2.5 leading-[1.45]">
+                  <PointMark done={done} here={false} />
+                  <span className={done ? 'text-muted' : ''}>
+                    {y.text}
+                    {y.quotes[0] && (
+                      <span className="block truncate font-prose text-[11px] text-muted">“{y.quotes[0]}”</span>
+                    )}
+                  </span>
+                </p>
+              )
+            })}
+          </div>
+        </div>
+      ))}
+      {planDraft ? (
+        <div className="grid gap-2">
+          <p className={`m-0 ${label}`}>Start draft {p.draft + 1} from</p>
+          <div className="-mx-2 grid gap-px" role="radiogroup" aria-label="Start from">
+            {[
+              { on: false, text: `Draft ${p.draft}’s text`, hint: 'Revise it in place.' },
+              { on: true, text: 'A blank page', hint: 'Frontmatter and imports stay. Write it again with the last draft beside you.' },
+            ].map((o) => (
+              <label key={String(o.on)} className="flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 hover:bg-wash">
+                <input type="radio" name="plan-draft-start" className="mt-[5px]" checked={blank === o.on} onChange={() => setBlank(o.on)} />
+                <span>
+                  {o.text}
+                  <span className="block text-[12px] leading-[1.45] text-muted">{o.hint}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <span className="flex gap-1.5">
+            <button
+              className={go}
+              onClick={() => {
+                p.onStartPlanDraft(planDraft, blank)
+                setPlanDraft(null)
+              }}
+            >
+              Start draft {p.draft + 1}
+            </button>
+            <button className={quiet} onClick={() => setPlanDraft(null)}>
+              Cancel
+            </button>
+          </span>
+        </div>
+      ) : (
+        <span className="flex flex-wrap gap-1.5">
+          {made.length ? (
+            <button className={go} onClick={() => p.onAcceptPlan(plan)}>
+              {made.some((x) => x.current !== undefined) ? 'Pick up the plan' : 'Start Pass 1'} <ChevronRight size={12} aria-hidden="true" />
+            </button>
+          ) : plan.rewrite ? (
+            <>
+              <button
+                className={go}
+                onClick={() => {
+                  setBlank(true)
+                  setPlanDraft(plan)
+                }}
+              >
+                <Columns2 size={12} aria-hidden="true" /> Start Draft {p.draft + 1} with this plan
+              </button>
+              <button onClick={() => p.onAcceptPlan(plan)}>Work it in this draft instead</button>
+            </>
+          ) : (
+            <button className={go} onClick={() => p.onAcceptPlan(plan)}>
+              Start Pass 1 <ChevronRight size={12} aria-hidden="true" />
+            </button>
+          )}
+        </span>
+      )}
+      {(afterPlan.length > 0 || talkBusy) && (
+        <ol className="m-0 grid gap-1.5" aria-live="polite">
+          {afterPlan.map((m, i) => (
+            <ThreadMessage key={i} m={m} />
+          ))}
+          {talkBusy && <PendingMessage researching={p.ctx.researchKey === TALK_KEY} onStop={p.ctx.onStopLookup} />}
+        </ol>
+      )}
+      {p.ctx.errors[TALK_KEY] && <p className="m-0 leading-[1.45] break-words text-warn">{p.ctx.errors[TALK_KEY]}</p>}
+      {p.ctx.canDiscuss && !made.some((x) => x.points.some((y) => y.status === 'done')) && (
+        <Composer
+          value={planReply}
+          onChange={setPlanReply}
+          placeholder="Change the plan…"
+          disabled={talkBusy}
+          onSend={() => {
+            p.onTalkSend(planReply, 'plan')
+            setPlanReply('')
+          }}
+        />
+      )}
+    </div>
+  )
+
   const showLetter = !p.waitingForBrief || !!impression || !!pass.source
   const face = lookingFace ? lookingFace : startingDraft ? startingDraft : rewritingFace ? rewritingFace : asking ? question : onPoint ? pointFace : showLetter ? letter : null
   /** The letter and the rewriting face carry the conversation about the piece under them. */
   const talks = !lookingFace && !startingDraft && (!!rewritingFace || (!asking && !onPoint && showLetter))
+
+  if (planningFace)
+    return (
+      <div className="relative flex min-h-0 flex-col pt-3" role="region" aria-label="Shape">
+        <div className="relative z-[1] px-4">{header}</div>
+        {planningFace === 'talk' ? (
+          <div className="flex min-h-0 flex-col px-4 pb-4">{talkFace}</div>
+        ) : (
+          <div className="stet-scroll min-h-0 px-4 pb-4" ref={body}>
+            {planFace}
+          </div>
+        )}
+      </div>
+    )
 
   return (
     // The header stays put and its menu may run past the card's foot; only the body scrolls.

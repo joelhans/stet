@@ -135,13 +135,14 @@ is the writer's to read, not the model's to apply.
 
 ## Later
 
-- **Talk it through**: a pass that is only a conversation, for loose
-  thoughts or feedback that is not ready to be points.
+- **Talk it through**: a conversation that ends in a plan of passes.
+  Planned in `plan-talk-it-through.md`.
 - **GitHub peer review, sorted by step.** Review summaries become a
   person's pass; line comments become anchored notes at Line.
 - **A path through the passes** (Joel): after a first read, Stet proposes
   an ordered list of pass focuses ("first X, then Y, end with Z, then
   Line"), which the writer accepts, edits, or reorders. Easier now that
-  points are already ordered.
+  points are already ordered. Planned in `plan-talk-it-through.md`, where
+  the path comes out of a conversation.
 - **The brief questions as points** on a first Shape pass, instead of
   questions in the brief letter (see `ux-hiccups.md`).
