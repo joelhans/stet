@@ -584,8 +584,15 @@ A writing tool where AI critiques and questions but never writes.
   saves, then PUTs the file to the branch against that sha: one file, one
   commit, no clone. The branch is checked on opening, before a commit, and
   whenever the window regains focus; when it has moved on, an untouched copy
-  just takes the new version; with edits here a bar
-  offers Take theirs or Keep mine (the next commit replaces theirs).
+  just takes the new version; with edits here it is
+  merged three ways against `base` (`lib/merge.ts`, `merge3`: paragraphs,
+  then words within a paragraph both changed). With nothing both sides
+  changed, the merge lands at once and a bar says so (⌘Z undoes it);
+  otherwise a bar offers Merge (each passage both changed is kept from both
+  sides between git's conflict markers in the text, which the editor never
+  shows: `editor/conflicts.ts` draws the two versions, the writer's on the
+  accent at half strength and the branch's on the wash, under Keep yours, Keep theirs, and Keep both; Commit refuses while
+  one remains), Take theirs, or Keep mine (the next commit replaces theirs).
   On launch, until the writer has opened or saved a draft of their own
   (Open Recent holds something other than the sample, which never joins
   it: `isSample`), `Welcome.tsx` fills the window; Help ▸ Show welcome

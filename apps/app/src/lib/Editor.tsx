@@ -9,6 +9,7 @@ import { fromDisk } from '../editor/reload.js'
 import { foldPreamble, preambleExtension } from '../editor/preamble.js'
 import { findExtension } from '../editor/find.js'
 import { askExtension } from '../editor/ask.js'
+import { conflictsExtension } from '../editor/conflicts.js'
 
 export interface EditorProps {
   /** Initial document. Remount (change the `key`) to load another one. */
@@ -47,6 +48,7 @@ export function Editor(props: EditorProps) {
           readingExtension(),
           preambleExtension(),
           findExtension(),
+          conflictsExtension(),
           askExtension(() => latest.current.onAsk),
           EditorView.updateListener.of((update) => {
             if (update.docChanged && !update.transactions.some((tr) => tr.annotation(fromDisk))) latest.current.onDocChange()

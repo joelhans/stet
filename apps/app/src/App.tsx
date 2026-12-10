@@ -86,6 +86,7 @@ import {
 } from './editor/notes.js'
 import { hereOf, setHere, setReading as setReadingRanges } from './editor/reading.js'
 import { replaceDoc } from './editor/reload.js'
+import { hasConflictMarks, merge3 } from './lib/merge.js'
 import { platform, type MenuActions } from './platform/index.js'
 
 // The offline critic answers fast; a paid model waits for a real pause.
@@ -130,8 +131,13 @@ export function App() {
   const [prFile, setPrFile] = useState<PrFile | null>(null)
   /** The working copy differs from what the PR's branch had when it was pulled or last committed. */
   const [uncommitted, setUncommitted] = useState(false)
-  /** A newer version on the PR's branch than the working copy started from, while the writer has edits of their own. */
-  const [prNewer, setPrNewer] = useState<{ text: string; sha: string } | null>(null)
+  /**
+   * A newer version on the PR's branch that changed some of the same passages
+   * the writer changed here (`conflicts` of them); the writer picks how to bring it in.
+   */
+  const [prNewer, setPrNewer] = useState<{ text: string; sha: string; conflicts: number } | null>(null)
+  /** The branch's newer version was merged into the edits here; `conflicts` places are marked in the draft. */
+  const [prMerged, setPrMerged] = useState<{ conflicts: number } | null>(null)
   const [showOpenPr, setShowOpenPr] = useState(false)
   const [showCommit, setShowCommit] = useState(false)
   const [editorKey, setEditorKey] = useState(0)
@@ -419,8 +425,34 @@ export function App() {
     // A commit made here while this looked is not someone else's change.
     const now = latest.current.prFile
     if (!v || !now || latest.current.file !== path || remote.sha === now.sha) return
-    if (!latest.current.dirty && v.state.doc.toString() === now.base) await takeBranchVersion(remote)
-    else setPrNewer(remote)
+    if (!latest.current.dirty && v.state.doc.toString() === now.base) return void (await takeBranchVersion(remote))
+    // Edits on both sides: what only one side changed merges on its own; the writer decides only where both changed the same passage.
+    const { conflicts } = merge3(now.base, v.state.doc.toString(), remote.text, now.branch)
+    if (conflicts === 0) mergeBranchVersion(remote)
+    else setPrNewer({ ...remote, conflicts })
+  }
+
+  /**
+   * Bring the branch's newer version into the edits here: its changes and the
+   * writer's both land, and a passage both changed is marked in the draft
+   * with both versions for the writer to settle. Undo takes it back.
+   */
+  function mergeBranchVersion(remote: { text: string; sha: string }) {
+    const v = view.current
+    const pr = latest.current.prFile
+    if (!v || !pr) return
+    const merged = merge3(pr.base, v.state.doc.toString(), remote.text, pr.branch)
+    const changed = merged.text !== v.state.doc.toString()
+    replaceDoc(v, merged.text)
+    const next = { ...pr, sha: remote.sha, base: remote.text }
+    void savePrFile(latest.current.file, next)
+    setPrFile(next)
+    latest.current.prFile = next
+    if (changed) setDirty(true)
+    setPrNewer(null)
+    setPrMerged({ conflicts: merged.conflicts })
+    syncUncommitted()
+    if (changed) loop.current?.touch()
   }
 
   /** Replace the working copy with the branch's version, dropping edits here. */
@@ -439,6 +471,7 @@ export function App() {
     setDirty(false)
     setUncommitted(false)
     setPrNewer(null)
+    setPrMerged(null)
     loop.current?.touch()
   }
 
@@ -451,6 +484,7 @@ export function App() {
     setPrFile(next)
     latest.current.prFile = next
     setPrNewer(null)
+    setPrMerged(null)
     syncUncommitted()
   }
 
@@ -460,12 +494,19 @@ export function App() {
     const pr = latest.current.prFile
     const path = latest.current.file
     if (!v || !pr) throw new Error('No pull request file is open.')
+    if (hasConflictMarks(v.state.doc.toString()))
+      throw new Error(`The draft still shows both versions where you and ${pr.branch} changed the same passage. Pick yours, theirs, or both in each, then commit.`)
     await save()
     const text = v.state.doc.toString()
     const remote = await fetchFile(platform.commands!, pr)
     if (remote.sha !== pr.sha) {
-      setPrNewer(remote)
-      throw new Error(`${pr.path} changed on ${pr.branch} since you pulled it. Take theirs or keep yours in the bar above the draft, then commit again.`)
+      const { conflicts } = merge3(pr.base, text, remote.text, pr.branch)
+      if (conflicts === 0) {
+        mergeBranchVersion(remote)
+        throw new Error(`${pr.path} changed on ${pr.branch} since you pulled it. Stet merged its changes into yours; look them over, then commit again.`)
+      }
+      setPrNewer({ ...remote, conflicts })
+      throw new Error(`${pr.path} changed on ${pr.branch} since you pulled it. Choose how to bring it in from the bar above the draft, then commit again.`)
     }
     const done = await commitFile(platform.commands!, pr, text, message)
     const next = { ...pr, sha: done.sha, base: text }
@@ -1585,6 +1626,7 @@ export function App() {
     latest.current.prFile = pr
     setUncommitted(pr !== null && text !== pr.base)
     setPrNewer(null)
+    setPrMerged(null)
     const key = fileKey(handle, name)
     setDirty(false)
     setInitialDoc(text)
@@ -1975,7 +2017,7 @@ export function App() {
 
       <main className="grid min-h-0">
         <div className="grid min-h-0 grid-rows-[auto_1fr]">
-          {(prNewer !== null || onDisk !== null) && (
+          {(prNewer !== null || prMerged !== null || onDisk !== null) && (
             <div>
               {prNewer !== null && (
                 <div
@@ -1983,14 +2025,36 @@ export function App() {
                   role="status"
                 >
                   <span className="min-w-0 flex-1 truncate">
-                    <strong>{fileName}</strong> changed on {prFile?.branch} since you pulled it, and you have edits here.
+                    <strong>{fileName}</strong> changed on {prFile?.branch}, and you both changed{' '}
+                    {prNewer.conflicts === 1 ? 'one passage' : `${prNewer.conflicts} passages`}.
                   </span>
+                  <button
+                    className="border-accent bg-accent text-white hover:opacity-90"
+                    onClick={() => mergeBranchVersion(prNewer)}
+                    title="Bring in the branch's changes and keep yours; where you both changed a passage, the draft shows both versions for you to pick from"
+                  >
+                    Merge
+                  </button>
                   <button onClick={() => void takeBranchVersion(prNewer)} title="Replace the text here with the branch's version">
                     Take theirs
                   </button>
                   <button onClick={() => void keepMine()} title="Keep the text here; the next commit replaces the branch's version">
                     Keep mine
                   </button>
+                </div>
+              )}
+              {prMerged !== null && (
+                <div
+                  className="flex items-center gap-2.5 border-b border-line bg-accent-soft px-3.5 py-1.5 text-[13px]"
+                  role="status"
+                >
+                  <span className="min-w-0 flex-1">
+                    Merged the newer version from {prFile?.branch} into your edits.
+                    {prMerged.conflicts > 0 &&
+                      ` ${prMerged.conflicts === 1 ? 'One passage you both changed shows' : `${prMerged.conflicts} passages you both changed show`} both versions in the draft: keep yours, theirs, or both.`}
+                    {' '}⌘Z undoes it.
+                  </span>
+                  <button onClick={() => setPrMerged(null)}>OK</button>
                 </div>
               )}
               {onDisk !== null && (
