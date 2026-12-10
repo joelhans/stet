@@ -192,8 +192,9 @@ A writing tool where AI critiques and questions but never writes.
   thread still readable, and Reopen puts it back. Only open notes are
   underlined, counted, or held against the budgets. A note
   whose span is being revisited reads "reading again…" in place of "edited".
-  In a `Thread`, what the reader says sits on plain gray (`--color-bubble`)
-  signed with the wordmark's four dots (`Dots` from `Wordmark.tsx`; they
+  In a `Thread`, what the reader says sits on plain gray (`--color-bubble`),
+  its Markdown drawn (paragraphs, lists, bold, italic, `code`; `Markdown`
+  in `Thread.tsx`), signed with the wordmark's four dots (`Dots` from `Wordmark.tsx`; they
   animate while a reply is pending), and what the writer says on the accent
   with no label.
   Everything else about the reader lives in `src/lib/ReaderPill.tsx`, the

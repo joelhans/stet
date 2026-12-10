@@ -49,17 +49,60 @@ function revealInScroller(el: HTMLElement) {
 }
 
 /** A back-and-forth with the reader: about one note, or about the piece. */
-/** Text with `code` spans shown as code, the way a research answer names functions and errors. Display only; the text is unchanged. */
-function withCode(text: string) {
-  return text.split(/`([^`\n]+)`/).map((part, i) =>
-    i % 2 ? (
-      <code key={i} className="rounded bg-wash px-1 font-mono text-[0.88em]">
-        {part}
-      </code>
-    ) : (
-      part
-    ),
-  )
+/** One line of Stet's Markdown: `code`, **bold**, and *italic* or _italic_. Display only; the text is unchanged. */
+function inline(text: string, key = ''): ReactNode[] {
+  return text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\s][^*\n]*\*|\b_[^_\n]+_\b)/).map((part, i) => {
+    const k = `${key}${i}`
+    if (i % 2 === 0) return part
+    if (part.startsWith('`'))
+      return (
+        <code key={k} className="rounded bg-wash px-1 font-mono text-[0.88em]">
+          {part.slice(1, -1)}
+        </code>
+      )
+    if (part.startsWith('**')) return <strong key={k} className="font-semibold">{inline(part.slice(2, -2), k)}</strong>
+    return <em key={k}>{inline(part.slice(1, -1), k)}</em>
+  })
+}
+
+const BULLET = /^\s*[-*•]\s+/
+const NUMBERED = /^\s*(\d+)[.)]\s+/
+
+/**
+ * What Stet says, with its Markdown drawn: paragraphs, bulleted and
+ * numbered lists (a line under an item continues it), headings as bold
+ * lines, and the inline marks. The writer's own messages are shown as typed.
+ */
+function Markdown({ text }: { text: string }) {
+  const blocks: ReactNode[] = []
+  for (const [b, chunk] of text.trim().split(/\n\s*\n/).entries()) {
+    const lines = chunk.split('\n')
+    const kind = BULLET.test(lines[0]!) ? 'ul' : NUMBERED.test(lines[0]!) ? 'ol' : null
+    if (!kind) {
+      const heading = lines.length === 1 && /^#{1,6}\s+/.test(lines[0]!)
+      blocks.push(
+        <p key={b} className={`m-0 ${heading ? 'font-semibold' : ''}`}>
+          {lines.flatMap((l, i) => [...(i ? [<br key={`br${i}`} />] : []), ...inline(heading ? l.replace(/^#+\s+/, '') : l, `${b}.${i}.`)])}
+        </p>,
+      )
+      continue
+    }
+    const marker = kind === 'ul' ? BULLET : NUMBERED
+    const items: string[] = []
+    for (const l of lines) {
+      if (marker.test(l) || !items.length) items.push(l.replace(marker, ''))
+      else items[items.length - 1] += ` ${l.trim()}`
+    }
+    const List = kind
+    blocks.push(
+      <List key={b} start={kind === 'ol' ? Number(lines[0]!.match(NUMBERED)![1]) : undefined} className={`m-0 grid gap-1 pl-5 ${kind === 'ul' ? 'list-disc' : 'list-decimal'}`}>
+        {items.map((item, i) => (
+          <li key={i}>{inline(item, `${b}.${i}.`)}</li>
+        ))}
+      </List>,
+    )
+  }
+  return <div className="grid gap-2 whitespace-normal">{blocks}</div>
 }
 
 /** What a lookup's answer rests on, folded under one line until the writer opens it: the sources it cites, then every lookup it made, folded again. Long tool names and paths wrap anywhere (the bubble sets it) so they never widen the bubble. */
@@ -132,7 +175,7 @@ export function ThreadMessage({ m, onJump }: { m: DiscussionMessage; onJump?: (q
           <Search size={10} strokeWidth={2.5} aria-hidden="true" /> Look up
         </span>
       )}
-      {withCode(m.text)}
+      {m.role === 'reader' ? <Markdown text={m.text} /> : m.text}
       {m.research && <ResearchFooter research={m.research} />}
       {m.resolved && (
         <span className="mt-1 flex items-center gap-1 text-[11px] leading-[1.35] text-muted">
