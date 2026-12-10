@@ -1,5 +1,7 @@
-import { Annotation, type ChangeSpec } from '@codemirror/state'
+import { Annotation, StateEffect, type ChangeSpec } from '@codemirror/state'
 import type { EditorView } from '@codemirror/view'
+import { invertedEffects } from '@codemirror/commands'
+import type { PrFile } from '../lib/github.js'
 import type { Note } from '@stet/core'
 import { notesField, setNotes } from './notes.js'
 import { reanchor } from '../lib/sessionStore.js'
@@ -8,18 +10,30 @@ import { reanchor } from '../lib/sessionStore.js'
 export const fromDisk = Annotation.define<boolean>()
 
 /**
+ * The PR's branch version the working copy counts from changed along with the
+ * text (Merge, Take theirs). It rides in the same undo step, so ⌘Z puts the
+ * old base back with the old text and the next commit cannot overwrite the
+ * branch's changes the writer just undid; redo moves it forward again.
+ */
+export const prBase = StateEffect.define<{ before: PrFile; after: PrFile }>()
+
+export const prBaseHistory = invertedEffects.of((tr) =>
+  tr.effects.filter((e) => e.is(prBase)).map((e) => prBase.of({ before: e.value.after, after: e.value.before })),
+)
+
+/**
  * Replaces the document with `text`, touching only the span that differs so
  * the cursor, scroll position, and undo history around it survive. The notes
  * are re-anchored to the new text rather than mapped through the change: a
  * note whose quote is gone goes stale, as it would on reopening the file.
  */
-export function replaceDoc(view: EditorView, text: string): void {
+export function replaceDoc(view: EditorView, text: string, base?: { before: PrFile; after: PrFile }): void {
   const doc = view.state.doc.toString()
   if (doc === text) return
   const notes: Note[] = view.state.field(notesField).notes
   view.dispatch({
     changes: minimalChange(doc, text),
-    effects: setNotes.of(reanchor(text, notes)),
+    effects: base ? [setNotes.of(reanchor(text, notes)), prBase.of(base)] : setNotes.of(reanchor(text, notes)),
     annotations: fromDisk.of(true),
   })
 }

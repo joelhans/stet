@@ -5,7 +5,8 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { syntax } from '../editor/syntax.js'
 import { notesExtension, notesField, type NotesState } from '../editor/notes.js'
 import { readingExtension } from '../editor/reading.js'
-import { fromDisk } from '../editor/reload.js'
+import { fromDisk, prBase, prBaseHistory } from '../editor/reload.js'
+import type { PrFile } from './github.js'
 import { foldPreamble, preambleExtension } from '../editor/preamble.js'
 import { findExtension } from '../editor/find.js'
 import { askExtension } from '../editor/ask.js'
@@ -22,6 +23,8 @@ export interface EditorProps {
   onPinClick: (noteIds: string[]) => void
   /** Lines moved on screen (scroll, edits, resize), so anything aligned to a line should re-measure. */
   onLayout: () => void
+  /** Undo or redo moved the PR's base back or forward with the text (see `prBase`). */
+  onPrBase: (pr: PrFile) => void
   /** Ask Stet about the selected passage; null while asking is off. */
   onAsk: ((quote: string) => void) | null
 }
@@ -40,6 +43,7 @@ export function Editor(props: EditorProps) {
         doc: latest.current.doc,
         extensions: [
           history(),
+          prBaseHistory,
           keymap.of([...defaultKeymap, ...historyKeymap]),
           syntax(),
           highlightActiveLine(),
@@ -51,6 +55,9 @@ export function Editor(props: EditorProps) {
           conflictsExtension(),
           askExtension(() => latest.current.onAsk),
           EditorView.updateListener.of((update) => {
+            // Before onDocChange, so it weighs the text against the base that goes with it.
+            for (const tr of update.transactions)
+              if (!tr.annotation(fromDisk)) for (const e of tr.effects) if (e.is(prBase)) latest.current.onPrBase(e.value.after)
             if (update.docChanged && !update.transactions.some((tr) => tr.annotation(fromDisk))) latest.current.onDocChange()
             const before = update.startState.field(notesField)
             const after = update.state.field(notesField)

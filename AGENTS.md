@@ -587,7 +587,9 @@ A writing tool where AI critiques and questions but never writes.
   just takes the new version; with edits here it is
   merged three ways against `base` (`lib/merge.ts`, `merge3`: paragraphs,
   then words within a paragraph both changed). With nothing both sides
-  changed, the merge lands at once and a bar says so (⌘Z undoes it);
+  changed, the merge lands at once and a bar says so (⌘Z undoes it,
+  and the base the next commit counts from goes back with the text:
+  `prBase` in `editor/reload.ts`, an undoable effect);
   otherwise a bar offers Merge (each passage both changed is kept from both
   sides between git's conflict markers in the text, which the editor never
   shows: `editor/conflicts.ts` draws the two versions, the writer's on the

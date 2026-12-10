@@ -435,7 +435,7 @@ export function App() {
   /**
    * Bring the branch's newer version into the edits here: its changes and the
    * writer's both land, and a passage both changed is marked in the draft
-   * with both versions for the writer to settle. Undo takes it back.
+   * with both versions for the writer to settle. Undo takes it back, base and all.
    */
   function mergeBranchVersion(remote: { text: string; sha: string }) {
     const v = view.current
@@ -443,8 +443,8 @@ export function App() {
     if (!v || !pr) return
     const merged = merge3(pr.base, v.state.doc.toString(), remote.text, pr.branch)
     const changed = merged.text !== v.state.doc.toString()
-    replaceDoc(v, merged.text)
     const next = { ...pr, sha: remote.sha, base: remote.text }
+    replaceDoc(v, merged.text, { before: pr, after: next })
     void savePrFile(latest.current.file, next)
     setPrFile(next)
     latest.current.prFile = next
@@ -461,10 +461,10 @@ export function App() {
     const pr = latest.current.prFile
     const path = latest.current.file
     if (!v || !pr) return
-    replaceDoc(v, remote.text)
+    const next = { ...pr, sha: remote.sha, base: remote.text }
+    replaceDoc(v, remote.text, { before: pr, after: next })
     diskText.current = remote.text
     await platform.files!.write(path, remote.text)
-    const next = { ...pr, sha: remote.sha, base: remote.text }
     await savePrFile(path, next)
     setPrFile(next)
     latest.current.prFile = next
@@ -473,6 +473,18 @@ export function App() {
     setPrNewer(null)
     setPrMerged(null)
     loop.current?.touch()
+  }
+
+  /**
+   * ⌘Z took back a merge (or Take theirs), or redo brought it again: the base
+   * moves with the text, so a commit never overwrites what the writer undid.
+   */
+  function onPrBase(pr: PrFile) {
+    if (!latest.current.prFile) return
+    void savePrFile(latest.current.file, pr)
+    setPrFile(pr)
+    latest.current.prFile = pr
+    setPrMerged(null)
   }
 
   /** Keep the edits here; the next commit replaces the branch's newer version. */
@@ -2121,6 +2133,7 @@ export function App() {
                 touchPoint()
                 checkMoved()
               }}
+              onPrBase={onPrBase}
               onNotesChange={setNotesState}
               onPinClick={togglePin}
               onLayout={() => {
