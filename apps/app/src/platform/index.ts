@@ -64,6 +64,7 @@ export interface MenuActions {
   margin(): void
   pane(): void
   reread(): void
+  welcome(): void
 }
 
 /** What the menus show: which items apply to the open file, and the files under Open Recent. */

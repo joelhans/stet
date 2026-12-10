@@ -226,7 +226,8 @@ A writing tool where AI critiques and questions but never writes.
   Branch… ⌘⇧C, Open PR on GitHub, Close Window), Edit (Tauri's own
   Undo, Redo, Cut, Copy, Paste, Select All, which the draft needs, and
   Find… ⌘F), View (Brief ⌘⇧B, Reader Card ⌘⇧L, Notes in Margin ⌘⇧M,
-  Earlier Draft ⌘⇧D, Read Again ⌘R, Full Screen) and Window. On Windows
+  Earlier Draft ⌘⇧D, Read Again ⌘R, Full Screen), Window, and Help (Show
+  Welcome Screen, the first-run screen again). On Windows
   and Linux Settings and Quit sit in File. With a menu, App's own key
   handler stands down so a key never fires twice; the browser build has
   no menu, so it keeps that handler and shows Open, Save and a Settings

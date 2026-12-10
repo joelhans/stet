@@ -78,6 +78,8 @@ export function tauriMenu(): AppMenu {
         ...(mac ? [sep, { item: 'Fullscreen' } as const] : []),
       ],
     })
+    // The first-run screen again: which CLI is signed in, and the sample draft.
+    const help = await Submenu.new({ text: 'Help', items: [item('Show Welcome Screen', undefined, (a) => a.welcome())] })
     const menus: Submenu[] = [file, edit, view]
     if (mac) {
       const app = await Submenu.new({
@@ -100,6 +102,7 @@ export function tauriMenu(): AppMenu {
       menus.unshift(app)
       menus.push(window)
     }
+    menus.push(help)
     await (await Menu.new({ items: menus })).setAsAppMenu()
     return { commit, onGitHub, pane, recent }
   }

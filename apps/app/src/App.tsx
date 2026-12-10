@@ -1676,6 +1676,7 @@ export function App() {
     margin: toggleMargin,
     pane: togglePane,
     reread: rereadNow,
+    welcome: () => setShowWelcome(true),
   }
   useEffect(() => {
     void platform.menu?.install(() => menuActions.current)
