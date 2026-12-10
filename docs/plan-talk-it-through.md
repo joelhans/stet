@@ -40,9 +40,10 @@ pass that already exists, and it never becomes passes.
    shows the new one and marks what moved. There are no drag handles or
    edit fields: the plan is Stet's to write, the writer's to accept.
 4. **Accept.** Start Pass 1 creates the planned passes in order and opens
-   the card on Pass 1, point 1. Stet scores the draft against the pass's
-   focus when the writer starts it (one small call, like the re-score), so
-   the dots work, and every point that closes re-scores as today. Talk it
+   the card on Pass 1, point 1. Stet scores how far the draft has come on
+   the pass's own focus (one small call, `scorePass`) when the writer
+   starts it and each time a point closes. The plan's other passes never
+   hold the score down, so a worked planned pass can reach 5. Talk it
    through is also in the pass menu, so it works before there is a brief.
 5. **The plan carries on.** When a planned pass's points are all done, the
    card's first button is "On to Pass 2 · Evidence and the big number", not

@@ -770,15 +770,18 @@ export function App() {
     latest.current.passes = cleared
     setRescoring(passId)
     try {
-      const next = await rescore(c, {
+      const common = {
         doc: proseOf(view.current?.state.doc.toString() ?? ''),
         brief: latest.current.hasBrief ? latest.current.brief : null,
-        impression: pass.impression,
         points: pass.points.map(({ text, status }) => ({ text, status })),
         focus: pass.focus,
         target: passTarget(pass),
         signal: controller.signal,
-      })
+      }
+      // A planned pass is scored on its own focus only; the rest of the plan is the other passes' to answer.
+      const next = pass.plan
+        ? await scorePass(c, { ...common, others: othersOf(pass) })
+        : await rescore(c, { ...common, impression: pass.impression })
       if (controller.signal.aborted) return
       setPasses((all) => all.map((p) => (p.id === passId && p.impression ? { ...p, impression: { ...p.impression, ...next } } : p)))
     } catch (e) {
@@ -986,6 +989,8 @@ export function App() {
    * small call that fills the dots. Points closing re-score it as usual.
    */
   const scoredPlanned = useRef(new Set<string>())
+  /** What the other passes of a planned pass's plan read for, which its score leaves out. */
+  const othersOf = (pass: ShapePass) => latest.current.passes.filter((p) => p.plan === pass.plan && p.id !== pass.id).map((p) => `${p.label ?? p.focus}: ${p.focus}`)
   async function scorePlanned(passId: string) {
     const c = latest.current.client
     const pass = latest.current.passes.find((p) => p.id === passId)
@@ -997,6 +1002,7 @@ export function App() {
         brief: latest.current.hasBrief ? latest.current.brief : null,
         focus: pass.focus,
         points: pass.points.map(({ text, status }) => ({ text, status })),
+        others: othersOf(pass),
         target: passTarget(pass),
       })
       const impression = { depth: 'shape' as const, works: [], points: pass.points.map((x) => ({ text: x.text, quotes: x.spots.map((y) => y.quote) })), ...next }

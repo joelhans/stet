@@ -230,27 +230,38 @@ export async function rescore(
   return { score: score as Impression['score'], summary: said, held: score < 5 && held ? held : undefined }
 }
 
-export const SCORE_INSTRUCTIONS = `You are the reader of a draft. The writer is about to start a Shape pass you planned with them: what it reads for, and its points, are below. Read the draft as it is now, against the brief and that pass, and give it the score it earns now, one sentence for your overall impression, and, below 5, what holds it there.
+export const SCORE_INSTRUCTIONS = `You are the reader of a draft, coaching its writer through a plan of Shape passes you agreed on together. Score how far the draft has come on one of those passes: what it reads for, and its points, are below. Give the score, one sentence on how the draft does on this pass, and, below 5, what is left of this pass.
 
 Rules you never break:
 - You never write, rewrite, or suggest wording for any part of the draft.
-- This is the Shape step: the big picture. Typos, grammar, spelling, and sentence polish never lower the score, and neither the sentence nor held mentions them.
-- Score on this scale: 1 interchangeable copy; 2 some substance, still generic or centered on the author; 3 recognizably on its principles but uneven, a major gap remains; 4 strong for this audience and format, one specific change would improve it; 5 distinctly itself for its audience and purpose. Judge it for what this pass reads for: while a point of the pass is still to do, the score is at most 4. A length is counted for you; trust the count.
-- held: below 5, the one thing that keeps the piece at this score, in one sentence of about eighteen words that leads with the move to try and says what it gains the reader. It is usually one of the pass's points. At 5, empty.
-- The sentence is under twenty-five words and says how the piece comes across now, for this pass.`
+- Score this pass only, never the whole piece. What the other passes of the plan cover (listed below) waits for them: it never lowers this score, and neither the sentence nor held mentions it. Typos, grammar, spelling, and sentence polish wait for Line and never count either.
+- The scale, for this pass: 1 nothing it asks for is in the draft yet; 2 a start, most of it still to do; 3 about half there, a major part still missing; 4 nearly there, one thing it asks for still falls short; 5 the draft does what this pass asks for. A point marked done counts as far as the draft really changed. When every point is done and the draft does what they asked, the score is 5; do not hold it back for anything the pass never asked. A length is counted for you; trust the count.
+- held: below 5, what is left of this pass, in one sentence of about eighteen words that leads with the move to try. It is one of the pass's points still to do, or the part of a done point the draft has not yet carried out. At 5, empty.
+- The sentence is under twenty-five words and says how the draft does on this pass now.`
 
 /**
- * The score a planned pass starts from: one small call, like `rescore` but
- * with no letter before it, judged against the pass's focus and points.
- * A planned pass gets no read of its own, so this is what fills its dots.
+ * A planned pass's score: one small call judging only how far the draft
+ * has come on this pass's focus and points, never the whole piece, so the
+ * plan's other passes never hold it down. It fills the dots when the pass
+ * starts and again each time one of its points closes.
  */
 export async function scorePass(
   client: ModelClient,
-  opts: { doc: string; brief: Brief | null; focus: string; points: { text: string; status: 'open' | 'done' }[]; target?: number; signal?: AbortSignal },
+  opts: {
+    doc: string
+    brief: Brief | null
+    focus: string
+    points: { text: string; status: 'open' | 'done' }[]
+    /** What the plan's other passes read for: left out of this score. */
+    others?: string[]
+    target?: number
+    signal?: AbortSignal
+  },
 ): Promise<Pick<Impression, 'score' | 'summary' | 'held'>> {
   const words = wordCount(opts.doc)
   const over = opts.target === undefined ? 0 : overTarget(words, opts.target)
-  const pass = `${opts.focus}\n${lengthToText(words, opts.target)}\nPoints:\n${opts.points.map((p) => `- [${p.status}] ${p.text}`).join('\n')}`
+  const others = opts.others?.length ? `\n\n## The plan's other passes (not scored here)\n${opts.others.map((o) => `- ${o}`).join('\n')}` : ''
+  const pass = `${opts.focus}\n${lengthToText(words, opts.target)}\nPoints:\n${opts.points.map((p) => `- [${p.status}] ${p.text}`).join('\n')}${others}`
   const raw = (await client.generateJson({
     instructions: SCORE_INSTRUCTIONS,
     input: [{ role: 'user', content: `## Brief\n${briefToText(opts.brief)}\n\n## The pass\n${pass}\n\n## Draft\n${opts.doc}` }],

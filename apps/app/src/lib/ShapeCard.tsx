@@ -790,7 +790,8 @@ export function ShapeCard(p: ShapeCardProps) {
   const finished = (
     <>
       {onwardBox}
-      {finishedRest}
+      {/* A planned pass that scores 5 hands over to the next planned pass; one box is enough. */}
+      {!(onward && done) && finishedRest}
     </>
   )
 

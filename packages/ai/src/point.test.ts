@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { GenerateJsonRequest, ModelClient } from './client.js'
-import { HELD_BACK, pointTurn, rescore, type PointSubject } from './point.js'
+import { HELD_BACK, pointTurn, rescore, scorePass, type PointSubject } from './point.js'
 
 const DOC = 'Guests are where the fraud lives.\n\nWe refunded 412 orders last year, mostly from members.\n'
 const POINT: PointSubject = { text: 'Make the opening agree with the number.', spots: ['Guests are where the fraud lives.', 'mostly from members'], at: 0 }
@@ -114,3 +114,21 @@ describe("pointTurn on a person's point", () => {
   })
 })
 
+
+describe('scorePass', () => {
+  const said = (o: Record<string, unknown>, sent: string[] = []): ModelClient => ({
+    generateJson: async (req) => (sent.push(String(req.input[0]!.content)), { score: 5, summary: 'The opening agrees with the number.', held: '', ...o }),
+  })
+  const points = (status: 'open' | 'done') => [{ text: 'Make the opening agree with the number.', status }]
+
+  it('scores the pass alone: the other passes are named as left out, and a worked pass can reach 5', async () => {
+    const sent: string[] = []
+    const r = await scorePass(said({}, sent), { doc: DOC, brief: null, focus: 'The opening', points: points('done'), others: ['Cuts: shorten the history'] })
+    expect(r.score).toBe(5)
+    expect(sent[0]).toContain("## The plan's other passes (not scored here)\n- Cuts: shorten the history")
+  })
+
+  it('holds a pass with a point still to do under 5', async () => {
+    expect((await scorePass(said({}), { doc: DOC, brief: null, focus: 'The opening', points: points('open') })).score).toBe(4)
+  })
+})

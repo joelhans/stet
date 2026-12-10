@@ -351,8 +351,10 @@ A writing tool where AI critiques and questions but never writes.
   nudge, or reason that hands over wording nobody wrote is dropped. The
   plan face's box ("Change the plan…") asks for it again. Start Pass 1
   (`acceptPlan`) makes planned passes (`ShapePass.plan`): their points are
-  fixed, the model never reads for them, and `scorePass` scores one the
-  first time a point of it opens. When a planned pass ends, the card
+  fixed, the model never reads for them, and `scorePass` scores one on
+  its own focus only (the plan's other passes are named and left out),
+  the first time a point of it opens and each time one closes, so a
+  worked planned pass can reach 5. When a planned pass ends, the card
   offers "On to Pass N" first (`nextPlanned`), and never "What keeps it at N": a planned pass ends when its points are done, and after the last one On to Line comes first. A rewrite plan offers
   Start Draft N with this plan: the new draft keeps the talk, its passes
   are the plan's, and the comparison read judges it against the plan (a
