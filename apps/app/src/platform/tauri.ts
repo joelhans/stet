@@ -10,6 +10,8 @@ import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialo
 import { exists, mkdir, readTextFile, watch, writeTextFile } from '@tauri-apps/plugin-fs'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { LazyStore } from '@tauri-apps/plugin-store'
+import { check } from '@tauri-apps/plugin-updater'
+import { relaunch } from '@tauri-apps/plugin-process'
 import type { CommandRequest, CommandResult, CommandRunner } from '@stet/core'
 import type { FileSystem, KeyValueStore, OpenedFile, Platform } from './index.js'
 import { tauriMenu } from './tauriMenu.js'
@@ -84,6 +86,20 @@ export const tauriPlatform: Platform = {
     void getCurrentWindow().onCloseRequested(async (e) => {
       if (!(await mayClose())) e.preventDefault()
     })
+  },
+  // Downloaded as soon as it is found, so Restart only has to install. On
+  // Windows the installer closes the app itself and starts it again.
+  async checkForUpdate() {
+    const update = await check()
+    if (!update) return null
+    await update.download()
+    return {
+      version: update.version,
+      async install() {
+        await update.install()
+        await relaunch()
+      },
+    }
   },
   async openFile() {
     const path = await openDialog({ multiple: false, directory: false, filters: FILTERS })

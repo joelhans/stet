@@ -52,6 +52,18 @@ export interface Platform {
    * Quit) and keeps it open when that resolves false. Desktop only.
    */
   onWindowClose: ((mayClose: () => Promise<boolean>) => void) | null
+  /**
+   * Looks for a newer Stet on GitHub Releases and downloads it. Resolves to
+   * null when this one is the newest. Desktop only.
+   */
+  checkForUpdate: (() => Promise<AppUpdate | null>) | null
+}
+
+/** A newer Stet, already downloaded. */
+export interface AppUpdate {
+  version: string
+  /** Replaces this copy of Stet with the update and starts it again. */
+  install(): Promise<void>
 }
 
 /** What the menus do. Called through `install`'s getter, so they are always the app's latest. */
@@ -71,6 +83,7 @@ export interface MenuActions {
   pane(): void
   reread(): void
   welcome(): void
+  checkForUpdate(): void
 }
 
 /** What the menus show: which items apply to the open file, and the files under Open Recent. */

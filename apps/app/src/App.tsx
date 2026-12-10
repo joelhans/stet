@@ -87,7 +87,7 @@ import {
 import { hereOf, setHere, setReading as setReadingRanges } from './editor/reading.js'
 import { replaceDoc } from './editor/reload.js'
 import { hasConflictMarks, merge3 } from './lib/merge.js'
-import { platform, type MenuActions } from './platform/index.js'
+import { platform, type AppUpdate, type MenuActions } from './platform/index.js'
 
 // The offline critic answers fast; a paid model waits for a real pause.
 const IDLE_MS_OFFLINE = 1500
@@ -126,6 +126,10 @@ export function App() {
   const diskText = useRef<string | null>(null)
   /** Text on disk that differs from unsaved edits here, until the writer picks one. */
   const [onDisk, setOnDisk] = useState<string | null>(null)
+  /** The bar about a newer Stet: a check the writer asked for, an update ready to install, or how a check ended. */
+  const [updateBar, setUpdateBar] = useState<
+    { kind: 'checking' } | { kind: 'ready'; update: AppUpdate } | { kind: 'latest' } | { kind: 'failed'; error: string } | null
+  >(null)
   const [initialDoc, setInitialDoc] = useState('')
   /** What the open file was pulled from, when it is the working copy of a file in a pull request. */
   const [prFile, setPrFile] = useState<PrFile | null>(null)
@@ -1581,6 +1585,43 @@ export function App() {
     })
   }, [])
 
+  // A newer Stet is looked for quietly a few seconds after launch and twice a
+  // day after that; a check that fails (offline, no release yet) says nothing.
+  useEffect(() => {
+    const look = platform.checkForUpdate
+    if (!look) return
+    const run = () => void look().then((update) => update && setUpdateBar({ kind: 'ready', update }), () => {})
+    const first = setTimeout(run, 5000)
+    const again = setInterval(run, 12 * 60 * 60 * 1000)
+    return () => {
+      clearTimeout(first)
+      clearInterval(again)
+    }
+  }, [])
+
+  /** Check for updates… in the menu: unlike the quiet check, it says how it went. */
+  async function checkForUpdateNow() {
+    if (!platform.checkForUpdate) return
+    setUpdateBar({ kind: 'checking' })
+    try {
+      const update = await platform.checkForUpdate()
+      setUpdateBar(update ? { kind: 'ready', update } : { kind: 'latest' })
+    } catch (e) {
+      setUpdateBar({ kind: 'failed', error: errorText(e) })
+    }
+  }
+
+  /** Restart asks about unsaved edits like Quit does, and writes the session, before the update replaces the app. */
+  async function installUpdate(update: AppUpdate) {
+    if (!(await leaveDraft())) return
+    await flushSession()
+    try {
+      await update.install()
+    } catch (e) {
+      setUpdateBar({ kind: 'failed', error: errorText(e) })
+    }
+  }
+
   async function openSample() {
     if (!(await leaveDraft())) return
     closeWelcome()
@@ -1922,6 +1963,7 @@ export function App() {
     pane: togglePane,
     reread: rereadNow,
     welcome: () => setShowWelcome(true),
+    checkForUpdate: () => void checkForUpdateNow(),
   }
   useEffect(() => {
     void platform.menu?.install(() => menuActions.current)
@@ -2029,8 +2071,33 @@ export function App() {
 
       <main className="grid min-h-0">
         <div className="grid min-h-0 grid-rows-[auto_1fr]">
-          {(prNewer !== null || prMerged !== null || onDisk !== null) && (
+          {(prNewer !== null || prMerged !== null || onDisk !== null || updateBar !== null) && (
             <div>
+              {updateBar !== null && (
+                <div
+                  className="flex items-center gap-2.5 border-b border-line bg-accent-soft px-3.5 py-1.5 text-[13px]"
+                  role="status"
+                >
+                  <span className="min-w-0 flex-1 truncate" title={updateBar.kind === 'failed' ? updateBar.error : undefined}>
+                    {updateBar.kind === 'checking' && 'Checking for updates…'}
+                    {updateBar.kind === 'ready' && `Stet ${updateBar.update.version} is ready. It goes in when Stet restarts.`}
+                    {updateBar.kind === 'latest' && 'You have the newest Stet.'}
+                    {updateBar.kind === 'failed' && `Could not update Stet: ${updateBar.error}`}
+                  </span>
+                  {updateBar.kind === 'ready' && (
+                    <button
+                      className="border-accent bg-accent text-white hover:opacity-90"
+                      onClick={() => void installUpdate(updateBar.update)}
+                      title="Asks about unsaved edits first"
+                    >
+                      Restart
+                    </button>
+                  )}
+                  {updateBar.kind !== 'checking' && (
+                    <button onClick={() => setUpdateBar(null)}>{updateBar.kind === 'ready' ? 'Later' : 'OK'}</button>
+                  )}
+                </div>
+              )}
               {prNewer !== null && (
                 <div
                   className="flex items-center gap-2.5 border-b border-line bg-accent-soft px-3.5 py-1.5 text-[13px]"

@@ -37,7 +37,12 @@ A writing tool where AI critiques and questions but never writes.
   Stet's own research clones: the exact argument lists in `GIT_ALLOWED`
   (`commands.rs`, mirrored in `packages/ai/src/repos.ts`) and only inside
   `repos/` in the app's data folder. GitHub access goes through the
-  writer's own `gh` login, never a stored token.
+  writer's own `gh` login, never a stored token. The one exception is the
+  updater (`tauri-plugin-updater`, Joel's call, Dec 10, 2026): installing a
+  signed update runs the platform's installer (`sh` and `osascript` to swap
+  the app on macOS, `msiexec` or the NSIS installer on Windows, `pkexec` or
+  `sudo` with `dpkg` or `rpm` for a Linux `.deb` or `.rpm`), and only when
+  the writer presses Restart.
 - The product is the desktop app. Inference comes from the `claude` / `codex`
   CLIs the writer already logs into (spawned by the Rust side, never a stored
   token). There are no HTTP providers and no API keys (removed for v0.6.0).
@@ -225,14 +230,23 @@ A writing tool where AI critiques and questions but never writes.
   (`platform/tauriMenu.ts`, built from the webview with Tauri's menu API
   and set once; App's `menuActions` are what each item calls, and
   `platform.menu.update` enables Commit, Open PR on GitHub and Earlier
-  Draft and fills Open Recent): Stet (About, Settings… ⌘,, Hide, Quit),
+  Draft and fills Open Recent): Stet (About, Check for updates…,
+  Settings… ⌘,, Hide, Quit),
   File (New ⌘N, Open… ⌘O, Open PR… ⌘⇧O, Open Recent, Save ⌘S, Commit to
   Branch… ⌘⇧C, Open PR on GitHub, Close Window), Edit (Tauri's own
   Undo, Redo, Cut, Copy, Paste, Select All, which the draft needs, and
   Find… ⌘F), View (Brief ⌘⇧B, Reader Card ⌘⇧L, Notes in Margin ⌘⇧M,
   Earlier Draft ⌘⇧D, Read Again ⌘R, Full Screen), Window, and Help (Show
   welcome screen, the first-run screen again). On Windows
-  and Linux Settings and Quit sit in File. Quit (⌘Q) is Stet's own item that closes the window, and closing it
+  and Linux Settings and Quit sit in File and Check for updates… in Help.
+  Stet updates itself (`tauri-plugin-updater`, `platform.checkForUpdate`):
+  a few seconds after launch and twice a day it quietly looks for a newer
+  release (`latest.json` on GitHub's latest release, signed with the
+  updater key whose public half is in `tauri.conf.json`) and downloads it;
+  a bar over the draft then says "Stet 0.7.0 is ready" with Restart and
+  Later. Restart asks about unsaved edits like Quit, writes the session,
+  installs, and relaunches (`installUpdate` in App). A quiet check that
+  fails says nothing; Check for updates… says how it went. Quit (⌘Q) is Stet's own item that closes the window, and closing it
   any way asks Save, Don't save or Cancel when the draft has unsaved edits,
   as New, Open, Open Recent, the sample and Open PR do (`leaveDraft`,
   `platform.onWindowClose`). The window opens maximized on the first
@@ -661,3 +675,10 @@ app as it is. Fix bugs and hiccups; build features when Joel asks for them.
   tags `v0.3.0`, creates the draft release, and starts the desktop builds
   on that tag; every build's installers land on that one draft (created
   first so the jobs do not each make their own) to publish by hand.
+  The builds sign each update bundle with the `TAURI_SIGNING_PRIVATE_KEY`
+  secret (and its password) and add it to the release's `latest.json`;
+  without the secret the builds fail. Never mark a release a
+  pre-release: installed copies find updates through `/releases/latest`,
+  which skips pre-releases and drafts, so an update reaches them only once
+  its draft is published. Losing the updater key strands every installed
+  copy on its version.

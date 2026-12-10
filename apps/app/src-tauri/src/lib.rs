@@ -53,6 +53,10 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build())
         // Each launch reopens the window at the size and place it was closed at.
         .plugin(tauri_plugin_window_state::Builder::default().build())
+        // A newer release from GitHub, checked against the public key in
+        // tauri.conf.json; `process` restarts the app into it.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             migrate_old_store(app);
             maximize_first_launch(app);

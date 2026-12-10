@@ -61,7 +61,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
-        run: gh release create "v$VERSION" --verify-tag --draft --prerelease --title "Stet v$VERSION" --notes ""
+        run: gh release create "v$VERSION" --verify-tag --draft --title "Stet v$VERSION" --notes ""
       - name: Build the installers
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,6 +1,6 @@
 // The version is the desktop app's own, so a release bumps the site with it.
-// Releases are published as pre-releases, which GitHub's /releases/latest
-// skips, so every link names the tag.
+// Every link names the tag, so the site points at the release it was built
+// with, not one published after it.
 import tauri from '../../../app/src-tauri/tauri.conf.json'
 
 export const version: string = tauri.version

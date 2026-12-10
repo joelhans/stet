@@ -28,6 +28,14 @@
     "targets": "all",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "category": "Productivity",
-    "shortDescription": "A writing tool that reads and asks. It never writes."
+    "shortDescription": "A writing tool that reads and asks. It never writes.",
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdEOUU5Rjc3ODQwNTc4MUQKUldRZGVBV0VkNStlZlY5cExPcmtzN2hHbFZiRjhqR05ucVQ0ZFUzck1tTjlySDQyb3VHK0pqUFoK",
+      "endpoints": ["https://github.com/joelhans/stet/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
   }
 }

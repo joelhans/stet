@@ -72,6 +72,7 @@ export const browserPlatform: Platform = {
   },
   menu: null,
   onWindowClose: null,
+  checkForUpdate: null,
   async openFile() {
     if (!hasFsAccess()) return openWithInput()
     try {

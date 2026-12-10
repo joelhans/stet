@@ -82,14 +82,18 @@ export function tauriMenu(): AppMenu {
         ...(mac ? [sep, { item: 'Fullscreen' } as const] : []),
       ],
     })
+    const update = item('Check for updates…', undefined, (a) => a.checkForUpdate())
     // The first-run screen again: which CLI is signed in, and the sample draft.
-    const help = await Submenu.new({ text: 'Help', items: [item('Show welcome screen', undefined, (a) => a.welcome())] })
+    const welcome = item('Show welcome screen', undefined, (a) => a.welcome())
+    // On macOS Check for updates sits in the app menu, under About.
+    const help = await Submenu.new({ text: 'Help', items: mac ? [welcome] : [welcome, update] })
     const menus: Submenu[] = [file, edit, view]
     if (mac) {
       const app = await Submenu.new({
         text: 'Stet',
         items: [
           { item: { About: null } },
+          update,
           sep,
           settings,
           sep,

@@ -77,16 +77,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
       - run: pnpm install --frozen-lockfile
+      # The updater key signs each installer's update bundle, and tauri-action
+      # adds every platform to the release's latest.json, which installed
+      # copies read from /releases/latest. A release is never a pre-release:
+      # /releases/latest skips those, and no copy would see it.
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: apps/app
           args: ${{ matrix.args }}
           tagName: ${{ env.TAG }}
           releaseName: ${{ env.TAG && format('Stet {0}', env.TAG) || '' }}
           releaseDraft: true
-          prerelease: true
       - uses: actions/upload-artifact@v4
         with:
           name: stet-${{ matrix.name }}
