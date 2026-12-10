@@ -342,7 +342,7 @@ A writing tool where AI critiques and questions but never writes.
   App; one per draft, `TALK_KEY` in `Session.discussions`): the writer
   pastes notes or thinks out loud, and replies run as long as the question
   needs, laying out options with their costs. When Stet judges it settled
-  it asks (`ready`; Plan the passes or Keep talking). `proposePlan` returns
+  it asks (`ready`), and Plan the passes waits under its reply as a gray chip the writer can send; typing keeps talking. A read finishing never turns the card away from the talk, and the New pass tab goes back to a talk under way rather than starting another. `proposePlan` returns
   a `Plan` on its reply (`DiscussionMessage.plan`): why this order, at
   most `MAX_PLAN_PASSES` (3) passes of at most `MAX_POINTS` points with
   their verbatim passages, one sentence per part of the brief the talk

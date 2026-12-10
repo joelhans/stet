@@ -531,7 +531,8 @@ export function App() {
       points: () => latest.current.passes.flatMap((p) => p.points.map(({ text, status }) => ({ text, status }))),
       // The letter's points join the pass in its order, their passages found in the draft as it is now.
       onImpression: (i, pass) => {
-        if (pass === latest.current.activePass) setCardFace('letter')
+        // A new letter turns the card to it, unless the writer is in the talk or its plan: a read finishing never takes them away.
+        if (pass === latest.current.activePass) setCardFace((f) => (f === 'talk' || f === 'plan' ? f : 'letter'))
         setPasses((all) =>
           all.map((p) => (p.id === pass ? { ...p, impression: i, label: p.label ?? i.label, points: anchorSpots(v.state.doc.toString(), withLetter(p.points, i.points)) } : p)),
         )

@@ -326,8 +326,6 @@ export function ShapeCard(p: ShapeCardProps) {
   /** A rewrite plan the writer is starting the next draft with, while they pick where it starts from. */
   const [planDraft, setPlanDraft] = useState<Plan | null>(null)
   const [planReply, setPlanReply] = useState('')
-  /** The talk's length when the writer said Keep talking: the offer to plan stays away until Stet offers again. */
-  const [keptAt, setKeptAt] = useState(-1)
   const [splitError, setSplitError] = useState<string | null>(null)
   const startReview = async () => {
     if (!who.trim() || !said.trim() || splitting) return
@@ -437,7 +435,7 @@ export function ShapeCard(p: ShapeCardProps) {
           )}
           {planningFace !== 'talk' && !rewriting && (
             <button className={menuItem} role="menuitem" onClick={pick(p.onTalk)}>
-              <MessageCircle size={13} className="text-muted" aria-hidden="true" /> {talkMsgs.length ? 'Talk it through again' : 'Talk it through'}
+              <MessageCircle size={13} className="text-muted" aria-hidden="true" /> {talkMsgs.length ? `Back to the talk · ${talkMsgs.length} ${talkMsgs.length === 1 ? 'message' : 'messages'}` : 'Talk it through'}
             </button>
           )}
           {planningFace && (
@@ -588,7 +586,13 @@ export function ShapeCard(p: ShapeCardProps) {
       role="tab"
       aria-selected={from === which}
       className={`rounded-md border-0 px-2.5 py-1 text-[12px] hover:border-0 ${from === which ? 'bg-panel text-fg shadow-sm' : 'bg-transparent text-muted'}`}
-      onClick={() => setFrom(which)}
+      onClick={() => {
+        // There is one talk per draft: with one under way, the tab goes back to it instead of starting another.
+        if (which === 'talk' && talkMsgs.length) {
+          setNewFocus(null)
+          p.onTalk()
+        } else setFrom(which)
+      }}
     >
       {text}
     </button>
@@ -1162,17 +1166,12 @@ export function ShapeCard(p: ShapeCardProps) {
 
   /** Stet thinks it is time to plan and asked; Plan the passes or Keep talking, as the talk's last word. */
   const lastTalk = talkMsgs.at(-1)
-  const planOffer = !talkBusy && lastTalk?.role === 'reader' && lastTalk.ready && keptAt !== talkMsgs.length && (
-    <li className="max-w-[92%] justify-self-start rounded-lg bg-accent-soft px-2.5 py-1.5 leading-[1.45]">
-      Ready to plan the passes?
-      <span className="mt-2 flex flex-wrap gap-1.5">
-        <button className={go} onClick={() => p.onTalkSend('', 'plan')}>
-          Plan the passes <ChevronRight size={12} aria-hidden="true" />
-        </button>
-        <button className={quiet} onClick={() => setKeptAt(talkMsgs.length)}>
-          Keep talking
-        </button>
-      </span>
+  /** Stet just asked whether to plan: the answer, as a reply the writer can send with one click. Typing instead keeps talking. */
+  const planOffer = !talkBusy && lastTalk?.role === 'reader' && lastTalk.ready && (
+    <li className="justify-self-end">
+      <button className="inline-flex items-center gap-1 rounded-lg border-transparent bg-bubble px-2.5 py-1.5 hover:border-line-strong" onClick={() => p.onTalkSend('', 'plan')}>
+        Plan the passes <ChevronRight size={12} aria-hidden="true" />
+      </button>
     </li>
   )
   const talkFace = (
