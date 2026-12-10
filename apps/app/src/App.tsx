@@ -66,6 +66,7 @@ import { fileNameOf, forgetRecent, loadRecent, rememberRecent, shortDir, type Re
 import { commitFile, fetchFile, type PrFile, type PullRequest } from './lib/github.js'
 import { loadPrFile, savePrFile, workingCopyPath } from './lib/prStore.js'
 import { CommitDialog, OpenPrDialog } from './lib/PullRequestDialogs.js'
+import { Dialog, Footer, Muted, primary } from './lib/Dialog.js'
 import { Wordmark } from './lib/Wordmark.js'
 import {
   isEdited,
@@ -195,6 +196,10 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false)
   /** The first-run screen: on a first launch only (nothing opened before, never closed). */
   const [showWelcome, setShowWelcome] = useState(false)
+  /** Another draft is about to replace one with unsaved edits: the writer saves, drops them, or stays. */
+  /** The next editor to mount takes the cursor: a new draft is for writing in. */
+  const focusDraft = useRef(false)
+  const [leaving, setLeaving] = useState<{ name: string; answer: (choice: 'save' | 'discard' | 'cancel') => void } | null>(null)
   /** Program of the chosen CLI provider when it is not on PATH; the app then runs offline instead of failing every critique. */
   const [missingProgram, setMissingProgram] = useState<string | null>(null)
 
@@ -373,6 +378,7 @@ export function App() {
       void checkPr(local, latest.current.prFile)
       return
     }
+    if (!(await leaveDraft())) return
     const saved = await loadPrFile(local)
     // A working copy with edits not yet committed is the writer's; it opens as it is, and the check below offers the branch's version.
     const hasWork = saved !== null && (await files.exists(local)) && (await files.read(local)) !== saved.base
@@ -468,6 +474,12 @@ export function App() {
 
   const onReady = useCallback((v: EditorView) => {
     view.current = v
+    if (focusDraft.current) {
+      focusDraft.current = false
+      // A frame later, so the Shape card's question, which focuses itself as it appears, does not take the cursor back;
+      // and the view current then, since a StrictMode remount in dev replaces this one.
+      requestAnimationFrame(() => view.current?.focus())
+    }
     setEditorView(v)
     loop.current?.stop()
     loop.current = startCritiqueLoop({
@@ -1358,7 +1370,21 @@ export function App() {
   }
 
   /** The sample draft with its brief, ready for a first Shape read. It keeps its notes and passes like any file. */
+  /**
+   * Before another draft replaces this one: true when it may go (nothing
+   * unsaved, saved now, or the writer let the edits go), false when the
+   * writer stays, or cancelled the save.
+   */
+  async function leaveDraft(): Promise<boolean> {
+    if (!latest.current.dirty) return true
+    const choice = await new Promise<'save' | 'discard' | 'cancel'>((answer) => setLeaving({ name: latest.current.fileName, answer }))
+    setLeaving(null)
+    if (choice === 'cancel') return false
+    return choice === 'discard' || (await save())
+  }
+
   async function openSample() {
+    if (!(await leaveDraft())) return
     closeWelcome()
     const path = await samplePath()
     const key = fileKey(path, SAMPLE_NAME)
@@ -1368,7 +1394,9 @@ export function App() {
 
   /** A blank, unsaved draft with an empty brief, like the one Stet starts with. Save gives it a name and a place. */
   async function newDraft() {
+    if (!(await leaveDraft())) return
     closeWelcome()
+    focusDraft.current = true
     await show('untitled.md', null, '')
     // An unsaved draft's brief is kept under its name, so an earlier untitled draft's brief would come back.
     setBrief(emptyBrief())
@@ -1377,6 +1405,7 @@ export function App() {
 
   /** True once a file is open; false when the writer cancelled the dialog. */
   async function open(): Promise<boolean> {
+    if (!(await leaveDraft())) return false
     const file = await platform.openFile()
     if (!file) return false
     await show(file.name, file.handle, file.text)
@@ -1446,13 +1475,14 @@ export function App() {
     if (path && pr) void checkPr(path, pr)
   }
 
-  async function save() {
+  /** True once the draft is on disk; false when the writer cancelled the save dialog. */
+  async function save(): Promise<boolean> {
     const v = view.current
-    if (!v) return
+    if (!v) return false
     const name = latest.current.fileName
     const text = v.state.doc.toString()
     const saved = await platform.saveFile(fileHandle.current, name, text)
-    if (!saved) return
+    if (!saved) return false
     diskText.current = text
     setOnDisk(null)
     const key = fileKey(saved.handle, saved.name)
@@ -1464,6 +1494,7 @@ export function App() {
       setRecent(await rememberRecent(saved.handle, saved.name))
     }
     setDirty(false)
+    return true
   }
   const saveRef = useRef(save)
   saveRef.current = save
@@ -1676,7 +1707,11 @@ export function App() {
     open: () => void open(),
     openPr: () => platform.commands && platform.files && setShowOpenPr(true),
     // A file that is gone drops off the list when picked.
-    openRecent: (path) => void openPath(path).then(async (ok) => ok || setRecent(await forgetRecent(path))),
+    openRecent: (path) =>
+      void (async () => {
+        if (!(await leaveDraft())) return
+        if (!(await openPath(path))) setRecent(await forgetRecent(path))
+      })(),
     save: () => void save(),
     commit: () => prFile && uncommitted && setShowCommit(true),
     openPrOnGitHub: () => prFile && void platform.openURL(prFile.url),
@@ -2003,6 +2038,22 @@ export function App() {
             setShowSettings(false)
           }}
         />
+      )}
+      {leaving && (
+        <Dialog title={`Save changes to ${leaving.name}?`} id="leaving" onClose={() => leaving.answer('cancel')}>
+          <div onKeyDown={(e) => e.key === 'Escape' && leaving.answer('cancel')}>
+            <Muted>Your edits since the last save are lost if you don't save them.</Muted>
+            <Footer>
+              <button className="mr-auto" onClick={() => leaving.answer('discard')}>
+                Don't save
+              </button>
+              <button onClick={() => leaving.answer('cancel')}>Cancel</button>
+              <button className={primary} autoFocus onClick={() => leaving.answer('save')}>
+                Save
+              </button>
+            </Footer>
+          </div>
+        </Dialog>
       )}
     </div>
   )
