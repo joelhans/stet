@@ -554,8 +554,10 @@ A writing tool where AI critiques and questions but never writes.
   whenever the window regains focus; when it has moved on, an untouched copy
   just takes the new version; with edits here a bar
   offers Take theirs or Keep mine (the next commit replaces theirs).
-  On a first launch (no file opened before, `welcomed` not in the store)
-  `Welcome.tsx` fills the window: what Stet is in a line, whether `claude`
+  On launch, until the writer has opened or saved a draft of their own
+  (Open Recent holds something other than the sample, which never joins
+  it: `isSample`), `Welcome.tsx` fills the window; Help ▸ Show Welcome
+  Screen brings it back any time: what Stet is in a line, whether `claude`
   and `codex` are installed and signed in (`checkLogin` in
   `packages/ai/src/cli.ts`: `claude auth status` and `codex login status`,
   no model call) with the one command that fixes each, and Try it on a

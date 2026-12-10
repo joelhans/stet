@@ -42,6 +42,9 @@ export const SAMPLE_BRIEF: Brief = {
   updatedAt: new Date(0).toISOString(),
 }
 
+/** The sample is not the writer's own work: it never joins Open Recent, so the welcome screen keeps coming back until a real draft has been opened or saved. */
+export const isSample = (path: string): boolean => /[\\/]sample[\\/]/.test(path) && path.endsWith(SAMPLE_NAME)
+
 /**
  * Where the sample lives on desktop, written the first time it is asked for.
  * A sample the writer has already worked on is left as it is. Null in the

@@ -53,7 +53,7 @@ import { CARD_DEFAULT, loadCardWidth, loadDraftWidth, loadMarginOpen, saveCardWi
 import type { NoteContext } from './lib/NoteCard.js'
 import { SettingsPage } from './lib/SettingsPage.js'
 import { Welcome } from './lib/Welcome.js'
-import { SAMPLE_BRIEF, SAMPLE_NAME, SAMPLE_TEXT, samplePath } from './lib/sample.js'
+import { isSample, SAMPLE_BRIEF, SAMPLE_NAME, SAMPLE_TEXT, samplePath } from './lib/sample.js'
 import { startCritiqueLoop, type CritiqueLoop, type CritiqueStatus } from './lib/critique.js'
 import { draftFontFamily, lineWidthCh, loadSettings, readGuide, saveSettings, type Settings } from './lib/settings.js'
 import { applyTheme } from './lib/theme.js'
@@ -280,8 +280,8 @@ export function App() {
       setCardChosen(await loadCardWidth())
       setDraftChosen(await loadDraftWidth())
       if (!(recents[0] && (await openPath(recents[0].path)))) setBrief((await loadBrief(latest.current.file)) ?? emptyBrief())
-      // Someone who has opened a file before is past the first run.
-      if (!recents.length && !(await platform.store.get('welcomed'))) setShowWelcome(true)
+      // The welcome screen comes back on every launch until the writer has opened or saved a draft of their own.
+      if (!recents.some((r) => !isSample(r.path))) setShowWelcome(true)
       setBooted(true)
     })()
     return () => {
@@ -1353,7 +1353,6 @@ export function App() {
 
   function closeWelcome() {
     setShowWelcome(false)
-    void platform.store.set('welcomed', '1')
     // The writer may have installed a CLI while the screen was up.
     if (latest.current.settings) void checkProgram(latest.current.settings)
   }
@@ -1395,7 +1394,7 @@ export function App() {
     fileHandle.current = handle
     const path = typeof handle === 'string' ? handle : null
     setFilePath(path)
-    if (path) setRecent(await rememberRecent(path, name))
+    if (path && !isSample(path)) setRecent(await rememberRecent(path, name))
     const pr = path ? await loadPrFile(path) : null
     setPrFile(pr)
     latest.current.prFile = pr
