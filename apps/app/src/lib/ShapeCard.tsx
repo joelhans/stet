@@ -249,7 +249,7 @@ export function ShapeCard(p: ShapeCardProps) {
   /** A row that folds one half of the card. */
   const fold = (open: boolean, toggle: () => void, children: React.ReactNode) => (
     <button
-      className="flex w-full shrink-0 items-center gap-1.5 rounded-lg border-0 bg-wash px-2.5 py-1.5 text-left text-[13px] text-fg hover:border-0 hover:bg-bubble"
+      className="flex w-full shrink-0 items-center gap-1.5 rounded-lg border-0 bg-wash px-2.5 py-1.5 text-left text-[13px] text-fg hover:border-0 hover:bg-line/60"
       onClick={toggle}
       aria-expanded={open}
     >

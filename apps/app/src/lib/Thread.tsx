@@ -26,7 +26,8 @@ export interface ThreadProps {
 
 const bubble: Record<DiscussionMessage['role'], string> = {
   reader: 'justify-self-start bg-bubble',
-  writer: 'justify-self-end bg-accent-soft',
+  // The accent at half strength: the writer's own words, quieter than the pins and callouts that use the full tint.
+  writer: 'justify-self-end bg-accent-soft/50',
 }
 
 /** The reader signs its messages with the four dots; the writer's need no label. */
@@ -302,18 +303,29 @@ export function Thread({ messages, busy, error, canSend, placeholder, onSend, re
   useEffect(() => {
     if (fill && list.current) list.current.scrollTop = list.current.scrollHeight
   }, [fill])
-  // When the box grows into the messages' room, they move up with it instead of sliding under it: their bottom edge stays put.
+  // When the box grows into the messages' room, they move up with it instead of sliding under it. Read to the end, the thread stays
+  // at its end whatever changes size (the box, a message arriving, a lookup's footer); scrolled back, its bottom edge stays put.
   const pinBottom = useCallback(
     (el: HTMLDivElement | null) => {
       list.current = el
       if (!fill || !el) return
       let height = el.clientHeight
+      let atEnd = true
+      const onScroll = () => {
+        atEnd = el.scrollHeight - el.clientHeight - el.scrollTop < 4
+      }
       const watch = new ResizeObserver(() => {
-        el.scrollTop += height - el.clientHeight
+        if (atEnd) el.scrollTop = el.scrollHeight
+        else el.scrollTop += height - el.clientHeight
         height = el.clientHeight
       })
       watch.observe(el)
-      return () => watch.disconnect()
+      if (el.firstElementChild) watch.observe(el.firstElementChild)
+      el.addEventListener('scroll', onScroll, { passive: true })
+      return () => {
+        watch.disconnect()
+        el.removeEventListener('scroll', onScroll)
+      }
     },
     [fill],
   )
