@@ -1210,7 +1210,7 @@ export function ShapeCard(p: ShapeCardProps) {
   const asked = planAt > 0 && talkMsgs[planAt - 1]!.role === 'writer' ? talkMsgs[planAt - 1]! : null
   const afterPlan = talkMsgs.slice(planAt + 1)
   const planFace = plan && (
-    <div className="mt-3 grid gap-3">
+    <div className="mt-3 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
       {fold(false, p.onTalk, (
         <>
           <MessageCircle size={13} className="text-muted" aria-hidden="true" /> Talking with Stet
@@ -1229,42 +1229,56 @@ export function ShapeCard(p: ShapeCardProps) {
       )}
       {plan.why && <p className="m-0 leading-[1.5]">{plan.why}</p>}
       {plan.brief.length > 0 && (
-        <div className="grid gap-2 rounded-lg bg-accent-soft px-3 py-2.5">
-          {plan.brief.map((b) => (
-            <p key={b.part} className="m-0 leading-[1.5]">
-              {b.text}
-            </p>
-          ))}
-          <span>
-            <button onClick={p.onWriteBrief} title="Open the brief (⌘⇧B)">
-              Open the brief
-            </button>
-          </span>
-        </div>
-      )}
-      {plan.passes.map((x, i) => (
-        <div key={i}>
-          <p className="m-0 mb-1 text-[13px] font-semibold">
-            <span className="font-normal text-muted">Pass {i + 1}</span> {x.label}
-          </p>
-          <div className="grid gap-1.5">
-            {x.points.map((y, j) => {
-              const done = made[i]?.points[j]?.status === 'done'
-              return (
-                <p key={j} className="m-0 flex items-start gap-2.5 leading-[1.45]">
-                  <PointMark done={done} here={false} />
-                  <span className={done ? 'text-muted' : ''}>
-                    {y.text}
-                    {y.quotes[0] && (
-                      <span className="block truncate font-prose text-[11px] text-muted">“{y.quotes[0]}”</span>
-                    )}
-                  </span>
-                </p>
-              )
-            })}
+        // Folded to one line: the brief is the writer's to rewrite, and the plan is what to look at now.
+        <details className="min-w-0 rounded-lg bg-wash px-3 py-2">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 select-none [&::-webkit-details-marker]:hidden">
+            <span className="min-w-0 flex-1">
+              The talk settled {plan.brief.length === 1 ? 'one part' : `${plan.brief.length} parts`} of the brief differently
+            </span>
+            <ChevronDown size={12} className="stet-fold shrink-0 text-muted" aria-hidden="true" />
+          </summary>
+          <div className="mt-2 grid gap-2">
+            {plan.brief.map((b) => (
+              <p key={b.part} className="m-0 leading-[1.5] text-muted">
+                {b.text}
+              </p>
+            ))}
+            <span>
+              <button onClick={p.onWriteBrief} title="Open the brief (⌘⇧B)">
+                Open the brief
+              </button>
+            </span>
           </div>
-        </div>
-      ))}
+        </details>
+      )}
+      {/* The pass to work first is open; the rest are one line each until the writer opens them. Quotes show once a point is worked. */}
+      {plan.passes.map((x, i) => {
+        const doneHere = x.points.filter((_, j) => made[i]?.points[j]?.status === 'done').length
+        const first = made.length ? made.findIndex((m) => m.points.some((y) => y.status === 'open')) : 0
+        return (
+          <details key={`${plan.id}-${i}`} className="min-w-0" open={i === Math.max(0, first)}>
+            <summary className="flex cursor-pointer list-none items-baseline gap-1.5 select-none [&::-webkit-details-marker]:hidden">
+              <span className="shrink-0 text-muted">Pass {i + 1}</span>
+              <span className="min-w-0 flex-1 font-semibold">{x.label}</span>
+              <span className="shrink-0 text-[12px] text-muted">
+                {doneHere ? `${doneHere} of ${x.points.length}` : `${x.points.length} ${x.points.length === 1 ? 'point' : 'points'}`}
+              </span>
+              <ChevronDown size={12} className="stet-fold shrink-0 self-center text-muted" aria-hidden="true" />
+            </summary>
+            <div className="mt-1.5 grid gap-1.5">
+              {x.points.map((y, j) => {
+                const done = made[i]?.points[j]?.status === 'done'
+                return (
+                  <p key={j} className="m-0 flex min-w-0 items-start gap-2.5 leading-[1.45]">
+                    <PointMark done={done} here={false} />
+                    <span className={`min-w-0 flex-1 ${done ? 'text-muted' : ''}`}>{y.text}</span>
+                  </p>
+                )
+              })}
+            </div>
+          </details>
+        )
+      })}
       {planDraft ? (
         <div className="grid gap-2">
           <p className={`m-0 ${label}`}>Start draft {p.draft + 1} from</p>
