@@ -1366,10 +1366,12 @@ export function App() {
     await show(SAMPLE_NAME, path, path && platform.files ? await platform.files.read(path) : SAMPLE_TEXT)
   }
 
-  async function open() {
+  /** True once a file is open; false when the writer cancelled the dialog. */
+  async function open(): Promise<boolean> {
     const file = await platform.openFile()
-    if (!file) return
+    if (!file) return false
     await show(file.name, file.handle, file.text)
+    return true
   }
 
   /** Open a file by path: a recent one, or the last one open when the app starts. Desktop only. */
@@ -1974,10 +1976,8 @@ export function App() {
           provider={settings.provider}
           onPick={(provider) => void onSaveSettings({ ...settings, provider, model: providerPreset(provider).defaultModel })}
           onSample={() => void openSample()}
-          onOpen={() => {
-            closeWelcome()
-            void open()
-          }}
+          // Cancelling the dialog leaves the welcome screen up, to pick another way in.
+          onOpen={() => void open().then((opened) => opened && closeWelcome())}
           onClose={closeWelcome}
         />
       )}

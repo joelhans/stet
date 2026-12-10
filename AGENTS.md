@@ -227,7 +227,7 @@ A writing tool where AI critiques and questions but never writes.
   Undo, Redo, Cut, Copy, Paste, Select All, which the draft needs, and
   Find… ⌘F), View (Brief ⌘⇧B, Reader Card ⌘⇧L, Notes in Margin ⌘⇧M,
   Earlier Draft ⌘⇧D, Read Again ⌘R, Full Screen), Window, and Help (Show
-  Welcome Screen, the first-run screen again). On Windows
+  welcome screen, the first-run screen again). On Windows
   and Linux Settings and Quit sit in File. With a menu, App's own key
   handler stands down so a key never fires twice; the browser build has
   no menu, so it keeps that handler and shows Open, Save and a Settings
@@ -556,8 +556,8 @@ A writing tool where AI critiques and questions but never writes.
   offers Take theirs or Keep mine (the next commit replaces theirs).
   On launch, until the writer has opened or saved a draft of their own
   (Open Recent holds something other than the sample, which never joins
-  it: `isSample`), `Welcome.tsx` fills the window; Help ▸ Show Welcome
-  Screen brings it back any time: what Stet is in a line, whether `claude`
+  it: `isSample`), `Welcome.tsx` fills the window; Help ▸ Show welcome
+  screen brings it back any time: what Stet is in a line, whether `claude`
   and `codex` are installed and signed in (`checkLogin` in
   `packages/ai/src/cli.ts`: `claude auth status` and `codex login status`,
   no model call) with the one command that fixes each, and Try it on a

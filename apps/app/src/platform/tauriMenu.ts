@@ -79,7 +79,7 @@ export function tauriMenu(): AppMenu {
       ],
     })
     // The first-run screen again: which CLI is signed in, and the sample draft.
-    const help = await Submenu.new({ text: 'Help', items: [item('Show Welcome Screen', undefined, (a) => a.welcome())] })
+    const help = await Submenu.new({ text: 'Help', items: [item('Show welcome screen', undefined, (a) => a.welcome())] })
     const menus: Submenu[] = [file, edit, view]
     if (mac) {
       const app = await Submenu.new({
