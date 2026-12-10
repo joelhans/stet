@@ -6,6 +6,7 @@
  * menu, so a key never does its work twice.
  */
 import { Menu, MenuItem, Submenu, type MenuItemOptions, type PredefinedMenuItemOptions } from '@tauri-apps/api/menu'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import type { AppMenu, MenuActions, MenuState } from './index.js'
 
 const mac = navigator.userAgent.includes('Mac')
@@ -36,6 +37,8 @@ export function tauriMenu(): AppMenu {
     const pane = await MenuItem.new({ ...item('Earlier Draft', 'CmdOrCtrl+Shift+D', (a) => a.pane()), enabled: false })
     const recent = await Submenu.new({ text: 'Open Recent', enabled: false, items: [] })
     const settings = item(mac ? 'Settings…' : 'Settings', 'CmdOrCtrl+,', (a) => a.settings())
+    // Quit closes the window rather than ending the app outright, so unsaved edits are asked about first (`onWindowClose`); the app ends with its last window.
+    const quit: MenuItemOptions = { text: mac ? 'Quit Stet' : 'Quit', accelerator: 'CmdOrCtrl+Q', action: () => void getCurrentWindow().close() }
 
     const file = await Submenu.new({
       text: 'File',
@@ -50,7 +53,7 @@ export function tauriMenu(): AppMenu {
         onGitHub,
         sep,
         // On macOS Settings and Quit live in the app menu.
-        ...(mac ? [{ item: 'CloseWindow' } as const] : [settings, sep, { item: 'Quit' } as const]),
+        ...(mac ? [{ item: 'CloseWindow' } as const] : [settings, sep, quit]),
       ],
     })
     const edit = await Submenu.new({
@@ -96,7 +99,7 @@ export function tauriMenu(): AppMenu {
           { item: 'HideOthers' },
           { item: 'ShowAll' },
           sep,
-          { item: 'Quit' },
+          quit,
         ],
       })
       const window = await Submenu.new({ text: 'Window', items: [{ item: 'Minimize' }, { item: 'Maximize' }] })

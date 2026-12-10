@@ -71,6 +71,7 @@ export const browserPlatform: Platform = {
     window.open(url, '_blank', 'noopener')
   },
   menu: null,
+  onWindowClose: null,
   async openFile() {
     if (!hasFsAccess()) return openWithInput()
     try {

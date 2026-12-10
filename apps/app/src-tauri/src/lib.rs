@@ -25,6 +25,20 @@ fn migrate_old_store(app: &tauri::App) {
     }
 }
 
+/// The very first launch has no saved window to restore, so it fills the
+/// screen; after that the window-state plugin puts it back as it was left.
+fn maximize_first_launch(app: &tauri::App) {
+    let Ok(dir) = app.path().app_config_dir() else { return };
+    if dir.join(tauri_plugin_window_state::DEFAULT_FILENAME).exists() {
+        return;
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        if let Err(e) = window.maximize() {
+            eprintln!("could not maximize the window: {e}");
+        }
+    }
+}
+
 pub fn run() {
     // Without this, a GUI app launched from the Dock/Finder sees only
     // /usr/bin:/bin and never finds the CLIs installed via npm, brew, or curl.
@@ -37,8 +51,11 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_store::Builder::new().build())
+        // Each launch reopens the window at the size and place it was closed at.
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         .setup(|app| {
             migrate_old_store(app);
+            maximize_first_launch(app);
             Ok(())
         })
         .manage(commands::Running::default())

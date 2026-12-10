@@ -47,6 +47,11 @@ export interface Platform {
   openURL(url: string): Promise<void>
   /** The native menu bar. Desktop only; the browser build keeps Open, Save, and Settings in the header. */
   menu: AppMenu | null
+  /**
+   * Asks `mayClose` before the window closes (the close button, Close Window,
+   * Quit) and keeps it open when that resolves false. Desktop only.
+   */
+  onWindowClose: ((mayClose: () => Promise<boolean>) => void) | null
 }
 
 /** What the menus do. Called through `install`'s getter, so they are always the app's latest. */

@@ -228,7 +228,12 @@ A writing tool where AI critiques and questions but never writes.
   Find… ⌘F), View (Brief ⌘⇧B, Reader Card ⌘⇧L, Notes in Margin ⌘⇧M,
   Earlier Draft ⌘⇧D, Read Again ⌘R, Full Screen), Window, and Help (Show
   welcome screen, the first-run screen again). On Windows
-  and Linux Settings and Quit sit in File. With a menu, App's own key
+  and Linux Settings and Quit sit in File. Quit (⌘Q) is Stet's own item that closes the window, and closing it
+  any way asks Save, Don't save or Cancel when the draft has unsaved edits,
+  as New, Open, Open Recent, the sample and Open PR do (`leaveDraft`,
+  `platform.onWindowClose`). The window opens maximized on the first
+  launch and where it was left after that (`tauri-plugin-window-state`,
+  `maximize_first_launch` in `lib.rs`). With a menu, App's own key
   handler stands down so a key never fires twice; the browser build has
   no menu, so it keeps that handler and shows Open, Save and a Settings
   gear in the header. The stepper sets

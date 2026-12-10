@@ -4,6 +4,7 @@
  * child process.
  */
 import { invoke } from '@tauri-apps/api/core'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { appLocalDataDir } from '@tauri-apps/api/path'
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
 import { exists, mkdir, readTextFile, watch, writeTextFile } from '@tauri-apps/plugin-fs'
@@ -79,6 +80,11 @@ export const tauriPlatform: Platform = {
   },
   openURL: (url) => openUrl(url),
   menu: tauriMenu(),
+  onWindowClose(mayClose) {
+    void getCurrentWindow().onCloseRequested(async (e) => {
+      if (!(await mayClose())) e.preventDefault()
+    })
+  },
   async openFile() {
     const path = await openDialog({ multiple: false, directory: false, filters: FILTERS })
     if (!path) return null

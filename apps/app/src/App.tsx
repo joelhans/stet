@@ -199,6 +199,8 @@ export function App() {
   /** Another draft is about to replace one with unsaved edits: the writer saves, drops them, or stays. */
   /** The next editor to mount takes the cursor: a new draft is for writing in. */
   const focusDraft = useRef(false)
+  /** The window is asking about unsaved edits before it closes. */
+  const asking = useRef(false)
   const [leaving, setLeaving] = useState<{ name: string; answer: (choice: 'save' | 'discard' | 'cancel') => void } | null>(null)
   /** Program of the chosen CLI provider when it is not on PATH; the app then runs offline instead of failing every critique. */
   const [missingProgram, setMissingProgram] = useState<string | null>(null)
@@ -569,12 +571,13 @@ export function App() {
   }, [notesState.notes, discussions, depth, passes, activePass, briefReview, read, drafting, file])
 
   /** Write a pending session now, before another file replaces it. */
-  function flushSession() {
+  /** Write a pending session now; resolves once it is stored. */
+  function flushSession(): Promise<void> | undefined {
     if (!sessionSave.current) return
     clearTimeout(sessionSave.current)
     sessionSave.current = null
     const { file: key, notes, discussions: talks, depth: d, passes: all, activePass: on, briefReview: review, read: done, drafting: kept } = latest.current
-    void saveSession(key, { notes, discussions: talks, depth: d, passes: all, activePass: on, briefReview: review, read: done, ...kept })
+    return saveSession(key, { notes, discussions: talks, depth: d, passes: all, activePass: on, briefReview: review, read: done, ...kept })
   }
 
   // The view follows the step, the Shape pass, and the selected note.
@@ -1382,6 +1385,24 @@ export function App() {
     if (choice === 'cancel') return false
     return choice === 'discard' || (await save())
   }
+
+  const leaveRef = useRef(leaveDraft)
+  leaveRef.current = leaveDraft
+  // Closing the window or quitting asks about unsaved edits like opening another draft does, and writes the session first.
+  useEffect(() => {
+    platform.onWindowClose?.(async () => {
+      // A second Quit while the question is up waits for the first answer.
+      if (asking.current) return false
+      asking.current = true
+      try {
+        const go = await leaveRef.current()
+        if (go) await flushSession()
+        return go
+      } finally {
+        asking.current = false
+      }
+    })
+  }, [])
 
   async function openSample() {
     if (!(await leaveDraft())) return

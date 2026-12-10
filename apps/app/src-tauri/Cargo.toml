@@ -28,6 +28,8 @@ shared_child = "1"
 # GUI apps on macOS start with a bare PATH; this loads the user's shell PATH so
 # `claude` and `codex` are found where the terminal finds them.
 fix-path-env = { git = "https://github.com/tauri-apps/fix-path-env-rs" }
+# Reopens the window where the writer left it.
+tauri-plugin-window-state = "2.5"
 
 [profile.release]
 codegen-units = 1
