@@ -42,6 +42,7 @@ export const MAX_COMPARE_POINTS = MAX_POINTS + 2
 export type Yardstick =
   | { kind: 'stet'; score: number; summary: string; works: string[]; points: { text: string; status: 'open' | 'done' }[] }
   | { kind: 'person'; name: string; said: string }
+  | { kind: 'plan'; why: string; passes: { label: string; points: string[] }[] }
 
 export const COMPARE_INSTRUCTIONS = `A writer rewrote their draft in answer to feedback. You are the reader who judges the rewrite: read the old draft and the new one on behalf of the intended audience, against the brief and the feedback the new draft answers, and say how the rewrite went.
 
@@ -116,7 +117,9 @@ export const compareSchema: JsonSchema = {
 export const yardstickText = (y: Yardstick): string =>
   y.kind === 'person'
     ? `### What ${y.name} said\n${y.said}`
-    : `### Your letter on the old draft (score ${y.score} of 5)\n${y.summary}\nWhat works:\n${y.works.map((w) => `- ${w}`).join('\n') || '- (none listed)'}\nPoints:\n${y.points.map((p) => `- [${p.status}] ${p.text}`).join('\n') || '- (none)'}`
+    : y.kind === 'plan'
+      ? `### The plan you and the writer agreed on for a rewrite\n${y.why}\n${y.passes.map((p, i) => `Pass ${i + 1} · ${p.label}\n${p.points.map((x) => `- ${x}`).join('\n')}`).join('\n')}`
+      : `### Your letter on the old draft (score ${y.score} of 5)\n${y.summary}\nWhat works:\n${y.works.map((w) => `- ${w}`).join('\n') || '- (none listed)'}\nPoints:\n${y.points.map((p) => `- [${p.status}] ${p.text}`).join('\n') || '- (none)'}`
 
 /**
  * Read the new draft against the last one and the feedback it answers, in

@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest'
+import { emptyBrief, type Brief } from '@stet/core'
+import type { ModelClient } from './client.js'
+import type { DiscussionMessage } from './discuss.js'
+import { proposePlan, talkTurn } from './talk.js'
+
+const DOC = 'Standups waste the morning, and we should know.\n\nMeetings by week, 2021 to 2026. Other teams went the other way.\n'
+const TALK: DiscussionMessage[] = [
+  { role: 'writer', text: 'Sam said "we used to meet a lot more" and would drop the chart for a total.' },
+  { role: 'reader', text: 'Then the reader is a manager who stopped meeting around 2021.' },
+]
+const BRIEF: Brief = { ...emptyBrief(), audience: 'Engineers choosing a meeting format' }
+const answer = (o: Record<string, unknown>): ModelClient => ({
+  generateJson: async () => ({ reply: 'Here is the plan.', why: 'Thesis first.', passes: [], brief: [], rewrite: false, rewriteWhy: '', ...o }),
+})
+const plan = async (o: Record<string, unknown>, brief: Brief | null = BRIEF) => (await proposePlan(answer(o), { transcript: TALK, doc: DOC, brief })).plan!
+
+describe('proposePlan', () => {
+  it('keeps a point whose passage is not in the draft, without the passage', async () => {
+    const p = await plan({ passes: [{ label: 'Evidence', focus: 'The numbers', points: [{ text: 'Swap the chart for a total.', quotes: ['Meetings by week, 2021 to 2026.', 'Meetings per person'] }] }] })
+    expect(p.passes[0]!.points).toEqual([{ text: 'Swap the chart for a total.', quotes: ['Meetings by week, 2021 to 2026.'] }])
+  })
+
+  it('drops a point that hands over wording, and a pass left with none', async () => {
+    const p = await plan({
+      passes: [
+        { label: 'Thesis', focus: 'The reader', points: [{ text: 'Open with "Every standup has someone behind it now."', quotes: [] }] },
+        // Quoting what the writer pasted is not wording.
+        { label: 'Evidence', focus: 'The numbers', points: [{ text: 'Use Sam\'s line, "we used to meet a lot more", for the chart.', quotes: [] }] },
+      ],
+    })
+    expect(p.passes.map((x) => x.label)).toEqual(['Evidence'])
+  })
+
+  it('fails when nothing is left to plan', async () => {
+    await expect(plan({ passes: [{ label: 'Thesis', focus: '', points: [] }] })).rejects.toThrow()
+  })
+
+  it('points to a part of the brief only when the brief has it', async () => {
+    const nudges = [
+      { part: 'audience', text: 'Your brief says developers; you settled on managers.' },
+      { part: 'purpose', text: 'Your brief gives no purpose.' },
+    ]
+    const pass = [{ label: 'Thesis', focus: 'x', points: [{ text: 'Share the premise, then argue how this team differs.', quotes: [] }] }]
+    expect((await plan({ passes: pass, brief: nudges })).brief.map((b) => b.part)).toEqual(['audience'])
+    expect((await plan({ passes: pass, brief: nudges }, null)).brief).toEqual([])
+  })
+
+  it('calls for a rewrite only with a reason that hands over no wording', async () => {
+    const pass = [{ label: 'Thesis', focus: 'x', points: [{ text: 'Rebuild around accountability.', quotes: [] }] }]
+    expect((await plan({ passes: pass, rewrite: true, rewriteWhy: 'Accountability becomes the thesis the whole draft rebuilds around.' })).rewrite).toContain('Accountability')
+    expect((await plan({ passes: pass, rewrite: true, rewriteWhy: 'Retitle it "A meeting with an owner is a meeting you can trust."' })).rewrite).toBeNull()
+    expect((await plan({ passes: pass, rewrite: false, rewriteWhy: 'Accountability is the thesis.' })).rewrite).toBeNull()
+  })
+})
+
+describe('talkTurn', () => {
+  const reply = (o: Record<string, unknown>, canLookUp: boolean) =>
+    talkTurn({ generateJson: async () => ({ reply: 'Keep the thesis.', ready: false, lookup: '', ...o }) }, { transcript: TALK, doc: DOC, brief: null, canLookUp })
+
+  it('offers to plan only when nothing is being looked up first', async () => {
+    expect(await reply({ ready: true }, true)).toEqual({ role: 'reader', text: 'Keep the thesis.', ready: true })
+    expect(await reply({ ready: true, lookup: 'How many meetings were cut?' }, true)).toEqual({ role: 'reader', text: 'Keep the thesis.', suggestLookup: 'How many meetings were cut?' })
+    // A lookup that cannot run is not promised.
+    expect((await reply({ lookup: 'How many meetings were cut?' }, false)).suggestLookup).toBeUndefined()
+  })
+})

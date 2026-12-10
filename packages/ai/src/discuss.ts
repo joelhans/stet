@@ -3,6 +3,7 @@ import type { JsonSchema, ModelClient } from './client.js'
 import { briefToText } from './prompts.js'
 import type { Research } from './research.js'
 import { yardstickText, type Yardstick } from './compare.js'
+import type { Plan } from './talk.js'
 
 export interface DiscussionMessage {
   role: 'reader' | 'writer'
@@ -23,7 +24,22 @@ export interface DiscussionMessage {
   choices?: string[]
   /** On a writer message: the passage of an earlier draft they selected to ask about. */
   about?: { draft: number; quote: string }
+  /** On a reader message in a talk: it thinks the conversation has settled enough to plan, and asked whether to. */
+  ready?: boolean
+  /** On a reader message in a talk: the plan it proposed (talk.ts). */
+  plan?: Plan
 }
+
+/** A plan as the reader hears it again in a later turn. */
+export const planText = (plan: Plan): string =>
+  [
+    plan.rewrite ? `A rewrite: ${plan.rewrite}` : '',
+    `Why this order: ${plan.why}`,
+    ...plan.passes.map((p, i) => `Pass ${i + 1} · ${p.label} (${p.focus})\n${p.points.map((x) => `- ${x.text}`).join('\n')}`),
+    ...plan.brief.map((b) => `Brief, ${b.part}: ${b.text}`),
+  ]
+    .filter(Boolean)
+    .join('\n')
 
 /** A conversation about the whole piece while the writer rewrites: the draft set aside and the feedback the new one answers. */
 export interface Rewrite {
@@ -116,7 +132,9 @@ export const turnText = (m: DiscussionMessage): string =>
         ? `(Looked it up${m.research.found ? '' : ', not found'}) ${m.text}${m.research.sources.length ? `\nSources: ${m.research.sources.map((s) => s.ref).join('; ')}` : ''}`
         : m.suggestLookup
           ? `${m.text}\n(Looking this up: ${m.suggestLookup})`
-          : m.text
+          : m.plan
+            ? `${m.text}\n(Proposed this plan)\n${planText(m.plan)}`
+            : m.text
 
 /**
  * One turn of a conversation about the draft, either about one note or

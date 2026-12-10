@@ -229,3 +229,41 @@ export async function rescore(
   const held = given && !offersWording(corpus, given) ? given : over ? `Cut about ${over} more words to reach about ${opts.target}, starting with the largest section or tangent the reader can do without.` : ''
   return { score: score as Impression['score'], summary: said, held: score < 5 && held ? held : undefined }
 }
+
+export const SCORE_INSTRUCTIONS = `You are the reader of a draft. The writer is about to start a Shape pass you planned with them: what it reads for, and its points, are below. Read the draft as it is now, against the brief and that pass, and give it the score it earns now, one sentence for your overall impression, and, below 5, what holds it there.
+
+Rules you never break:
+- You never write, rewrite, or suggest wording for any part of the draft.
+- This is the Shape step: the big picture. Typos, grammar, spelling, and sentence polish never lower the score, and neither the sentence nor held mentions them.
+- Score on this scale: 1 interchangeable copy; 2 some substance, still generic or centered on the author; 3 recognizably on its principles but uneven, a major gap remains; 4 strong for this audience and format, one specific change would improve it; 5 distinctly itself for its audience and purpose. Judge it for what this pass reads for: while a point of the pass is still to do, the score is at most 4. A length is counted for you; trust the count.
+- held: below 5, the one thing that keeps the piece at this score, in one sentence of about eighteen words that leads with the move to try and says what it gains the reader. It is usually one of the pass's points. At 5, empty.
+- The sentence is under twenty-five words and says how the piece comes across now, for this pass.`
+
+/**
+ * The score a planned pass starts from: one small call, like `rescore` but
+ * with no letter before it, judged against the pass's focus and points.
+ * A planned pass gets no read of its own, so this is what fills its dots.
+ */
+export async function scorePass(
+  client: ModelClient,
+  opts: { doc: string; brief: Brief | null; focus: string; points: { text: string; status: 'open' | 'done' }[]; target?: number; signal?: AbortSignal },
+): Promise<Pick<Impression, 'score' | 'summary' | 'held'>> {
+  const words = wordCount(opts.doc)
+  const over = opts.target === undefined ? 0 : overTarget(words, opts.target)
+  const pass = `${opts.focus}\n${lengthToText(words, opts.target)}\nPoints:\n${opts.points.map((p) => `- [${p.status}] ${p.text}`).join('\n')}`
+  const raw = (await client.generateJson({
+    instructions: SCORE_INSTRUCTIONS,
+    input: [{ role: 'user', content: `## Brief\n${briefToText(opts.brief)}\n\n## The pass\n${pass}\n\n## Draft\n${opts.doc}` }],
+    schema: rescoreSchema,
+    signal: opts.signal,
+  })) as { score?: unknown; summary?: unknown; held?: unknown } | null
+  const scored = typeof raw?.score === 'number' ? Math.round(raw.score) : NaN
+  const summary = typeof raw?.summary === 'string' ? raw.summary.trim() : ''
+  if (!(scored >= 1 && scored <= 5) || !summary) throw new Error('the reader gave no score')
+  // Points still to do, or a length still to cut, keep it under 5.
+  const score = Math.min(scored, over || opts.points.some((p) => p.status === 'open') ? 4 : 5)
+  const corpus = [opts.doc, briefToText(opts.brief), pass].join('\n')
+  const given = typeof raw?.held === 'string' ? raw.held.trim() : ''
+  const held = given && !offersWording(corpus, given) ? given : ''
+  return { score: score as Impression['score'], summary: offersWording(corpus, summary) ? 'Scored against this pass.' : summary, held: score < 5 && held ? held : undefined }
+}
