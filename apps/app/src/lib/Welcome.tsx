@@ -11,6 +11,8 @@ export interface WelcomeProps {
   onPick: (provider: ProviderId) => void
   onSample: () => void
   onOpen: () => void
+  /** A blank draft, in place of whatever is open. */
+  onBlank: () => void
   onClose: () => void
 }
 
@@ -20,7 +22,7 @@ export interface WelcomeProps {
  * command that fixes each), and three ways in: the sample, a file, or a blank
  * page. It checks the CLIs itself, with no model call.
  */
-export function Welcome({ provider, onPick, onSample, onOpen, onClose }: WelcomeProps) {
+export function Welcome({ provider, onPick, onSample, onOpen, onBlank, onClose }: WelcomeProps) {
   const [logins, setLogins] = useState<Partial<Record<ProviderId, CliLogin>>>({})
   const [checking, setChecking] = useState(false)
 
@@ -84,7 +86,7 @@ export function Welcome({ provider, onPick, onSample, onOpen, onClose }: Welcome
               <FolderOpen size={14} strokeWidth={2} aria-hidden />
               Open a draft…
             </button>
-            <button className="flex items-center justify-center gap-2 py-2" onClick={onClose}>
+            <button className="flex items-center justify-center gap-2 py-2" onClick={onBlank}>
               <FileText size={14} strokeWidth={2} aria-hidden />
               Start on a blank page
             </button>

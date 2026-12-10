@@ -40,6 +40,7 @@ export function tauriMenu(): AppMenu {
     const file = await Submenu.new({
       text: 'File',
       items: [
+        item('New', 'CmdOrCtrl+N', (a) => a.newDraft()),
         item('Open…', 'CmdOrCtrl+O', (a) => a.open()),
         item('Open PR…', 'CmdOrCtrl+Shift+O', (a) => a.openPr()),
         recent,

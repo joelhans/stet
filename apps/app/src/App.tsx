@@ -1366,6 +1366,15 @@ export function App() {
     await show(SAMPLE_NAME, path, path && platform.files ? await platform.files.read(path) : SAMPLE_TEXT)
   }
 
+  /** A blank, unsaved draft with an empty brief, like the one Stet starts with. Save gives it a name and a place. */
+  async function newDraft() {
+    closeWelcome()
+    await show('untitled.md', null, '')
+    // An unsaved draft's brief is kept under its name, so an earlier untitled draft's brief would come back.
+    setBrief(emptyBrief())
+    setBriefReview({ reviewed: '', questions: [] })
+  }
+
   /** True once a file is open; false when the writer cancelled the dialog. */
   async function open(): Promise<boolean> {
     const file = await platform.openFile()
@@ -1663,6 +1672,7 @@ export function App() {
 
   const menuActions = useRef<MenuActions>(null!)
   menuActions.current = {
+    newDraft: () => void newDraft(),
     open: () => void open(),
     openPr: () => platform.commands && platform.files && setShowOpenPr(true),
     // A file that is gone drops off the list when picked.
@@ -1979,6 +1989,7 @@ export function App() {
           // Cancelling the dialog leaves the welcome screen up, to pick another way in.
           onOpen={() => void open().then((opened) => opened && closeWelcome())}
           onClose={closeWelcome}
+          onBlank={() => void newDraft()}
         />
       )}
       {showSettings && settings && (

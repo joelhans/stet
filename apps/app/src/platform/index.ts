@@ -51,6 +51,7 @@ export interface Platform {
 
 /** What the menus do. Called through `install`'s getter, so they are always the app's latest. */
 export interface MenuActions {
+  newDraft(): void
   open(): void
   openPr(): void
   openRecent(path: string): void

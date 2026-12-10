@@ -222,7 +222,7 @@ A writing tool where AI critiques and questions but never writes.
   and set once; App's `menuActions` are what each item calls, and
   `platform.menu.update` enables Commit, Open PR on GitHub and Earlier
   Draft and fills Open Recent): Stet (About, Settings… ⌘,, Hide, Quit),
-  File (Open… ⌘O, Open PR… ⌘⇧O, Open Recent, Save ⌘S, Commit to
+  File (New ⌘N, Open… ⌘O, Open PR… ⌘⇧O, Open Recent, Save ⌘S, Commit to
   Branch… ⌘⇧C, Open PR on GitHub, Close Window), Edit (Tauri's own
   Undo, Redo, Cut, Copy, Paste, Select All, which the draft needs, and
   Find… ⌘F), View (Brief ⌘⇧B, Reader Card ⌘⇧L, Notes in Margin ⌘⇧M,
