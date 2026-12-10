@@ -46,7 +46,9 @@ pass that already exists, and it never becomes passes.
    through is also in the pass menu, so it works before there is a brief.
 5. **The plan carries on.** When a planned pass's points are all done, the
    card's first button is "On to Pass 2 · Evidence and the big number", not
-   New pass. What keeps the score down still offers Work on it, second.
+   New pass. A planned pass never offers "What keeps it at N": the plan
+   is Stet's, so a gap it left out is Stet's to own, not the writer's to
+   linger on.
    After the last planned pass the card offers On to Line as today. The
    pill reads "Point 2 of 3" as on any pass; the card's header names the
    pass.

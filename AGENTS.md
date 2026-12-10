@@ -353,7 +353,7 @@ A writing tool where AI critiques and questions but never writes.
   (`acceptPlan`) makes planned passes (`ShapePass.plan`): their points are
   fixed, the model never reads for them, and `scorePass` scores one the
   first time a point of it opens. When a planned pass ends, the card
-  offers "On to Pass N" first (`nextPlanned`). A rewrite plan offers
+  offers "On to Pass N" first (`nextPlanned`), and never "What keeps it at N": a planned pass ends when its points are done, and after the last one On to Line comes first. A rewrite plan offers
   Start Draft N with this plan: the new draft keeps the talk, its passes
   are the plan's, and the comparison read judges it against the plan (a
   `plan` `Yardstick`). A file's first

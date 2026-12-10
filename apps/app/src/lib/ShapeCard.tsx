@@ -727,7 +727,8 @@ export function ShapeCard(p: ShapeCardProps) {
     </button>
   )
   /** Below 5, what holds the score: offered as the next point wherever the pass ends, on the letter or on its last point. */
-  const held = !pass.source && impression?.held && !done ? impression.held : null
+  // A planned pass ends when its points are done: the plan is Stet's, so what it left out is not the writer's to linger on. Only an unplanned pass offers what holds the score.
+  const held = !pass.source && !pass.plan && impression?.held && !done ? impression.held : null
   const scoring = p.rescoring && !pass.source && (
     <p className="mt-4 mb-0 flex items-center gap-2 text-[13px] text-muted">
       <Dots reading label="Stet, scoring the draft again" /> Scoring the draft again…
@@ -775,8 +776,8 @@ export function ShapeCard(p: ShapeCardProps) {
     <div className="mt-3 grid gap-2.5">
       <p className="m-0 text-muted">{points.length ? 'Every point in this pass is done.' : 'Nothing to work on in this pass.'}</p>
       <span className="flex flex-wrap gap-1.5">
-        {newPassButton(!onward && !(pass.impression?.held && !pass.source))}
-        {lineButton(false)}
+        {newPassButton(!onward && !pass.plan && !held)}
+        {lineButton(!onward && !!pass.plan)}
         <button className="inline-flex items-center gap-1" onClick={() => askDraft([pass.id])}>
           <Columns2 size={12} aria-hidden="true" /> Start draft {p.draft + 1}…
         </button>
