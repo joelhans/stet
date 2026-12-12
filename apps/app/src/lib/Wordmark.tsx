@@ -1,15 +1,19 @@
-/**
- * The name with the proofreader's mark under it: a row of dots that says
- * "let it stand". While the reader is working the dots fill in one after
- * another, so the logo is also the app's only progress indicator.
- */
-export function Wordmark({ reading, className = '' }: { reading: boolean; className?: string }) {
+import { Eye } from './Witness.js'
+
+/** One of the four proofreader's dots wakes up under the name. */
+export function Wordmark({ reading, asleep, className = '' }: { reading: boolean; asleep?: boolean; className?: string }) {
   return (
     <span className={`inline-flex flex-col items-center leading-none select-none ${className}`} aria-label={reading ? 'Stet, reading' : 'Stet'}>
-      <span className="text-[19px] font-semibold tracking-[-0.01em]" aria-hidden="true">
+      <span className="text-[21px] font-extrabold tracking-[-0.065em]" aria-hidden="true">
         stet
       </span>
-      <Dots reading={reading} className="mt-[3px]" />
+      <span className="witness-signature flex items-center gap-[2px]" aria-hidden="true"
+        data-state={reading ? 'reading' : asleep ? 'asleep' : 'awake'}>
+        <span className="size-1 rounded-full bg-accent" />
+        <Eye />
+        <span className="size-1 rounded-full bg-accent" />
+        <span className="size-1 rounded-full bg-accent" />
+      </span>
     </span>
   )
 }

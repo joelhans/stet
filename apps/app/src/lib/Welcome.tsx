@@ -3,9 +3,12 @@ import { Check, CircleAlert, Copy, FileText, FolderOpen, RotateCcw, Sparkles } f
 import { checkLogin, LOGIN_COMMAND, PROVIDERS, type CliLogin, type ProviderId } from '@stet/ai'
 import { platform } from '../platform/index.js'
 import { Wordmark } from './Wordmark.js'
+import { Witness } from './Witness.js'
+import type { Quartet } from './quartet.js'
 import { code, primary } from './Dialog.js'
 
 export interface WelcomeProps {
+  quartet: Quartet
   provider: ProviderId
   /** Use this CLI for reading; saved like a choice in Settings. */
   onPick: (provider: ProviderId) => void
@@ -22,7 +25,7 @@ export interface WelcomeProps {
  * command that fixes each), and three ways in: the sample, a file, or a blank
  * page. It checks the CLIs itself, with no model call.
  */
-export function Welcome({ provider, onPick, onSample, onOpen, onBlank, onClose }: WelcomeProps) {
+export function Welcome({ quartet, provider, onPick, onSample, onOpen, onBlank, onClose }: WelcomeProps) {
   const [logins, setLogins] = useState<Partial<Record<ProviderId, CliLogin>>>({})
   const [checking, setChecking] = useState(false)
 
@@ -45,17 +48,19 @@ export function Welcome({ provider, onPick, onSample, onOpen, onBlank, onClose }
 
   return (
     <div className="fixed inset-0 z-20 overflow-y-auto bg-bg text-[13px]" role="dialog" aria-modal="true" aria-labelledby="welcome-title" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-      <div className="mx-auto w-full max-w-[560px] px-6 py-14">
-        <Wordmark reading={false} />
-        <h1 id="welcome-title" className="mt-6 mb-2 text-[22px] leading-tight">
-          An editor that reads your draft and never writes it.
+      <div className="mx-auto grid min-h-full w-full max-w-[1120px] content-center gap-10 px-[5vw] py-10 lg:grid-cols-2 lg:gap-20">
+        <div>
+        <Wordmark reading={false} className="brand" />
+        <h1 id="welcome-title" className="mt-8 mb-5 text-[clamp(32px,4vw,58px)] leading-[1.04] font-extrabold tracking-[-0.055em] text-balance">
+          A second pair of eyes. <span className="text-accent-deep">Or two.</span>
         </h1>
-        <p className="m-0 leading-normal text-muted">
-          Say what the piece is for, and Stet tells you what a reader would run into: a short letter on the big picture, then notes beside the lines. Every word
-          in the draft is yours.
+        <p className="m-0 max-w-md text-[17px] leading-relaxed">
+          Stet reads your draft, asks questions, and leaves notes beside the lines. Every word in the draft is yours.
         </p>
-
-        <section className="mt-9" aria-labelledby="welcome-model">
+        </div>
+        <div>
+        <div className="w-52"><Witness quartet={quartet} busy={checking} /></div>
+        <section className="mt-7" aria-labelledby="welcome-model">
           <div className="mb-2 flex items-baseline gap-2">
             <h2 id="welcome-model" className="m-0 flex-1 text-[14px]">
               Stet reads with the CLI you already use
@@ -92,6 +97,7 @@ export function Welcome({ provider, onPick, onSample, onOpen, onBlank, onClose }
             </button>
           </div>
         </section>
+        </div>
       </div>
     </div>
   )

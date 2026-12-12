@@ -4,6 +4,7 @@ import { EditorState } from '@codemirror/state'
 import { defaultKeymap } from '@codemirror/commands'
 import { X } from 'lucide-react'
 import { syntax } from '../editor/syntax.js'
+import { liveMarkdown, setLiveMarkdown } from '../editor/liveMarkdown.js'
 import { foldPreamble, preambleExtension } from '../editor/preamble.js'
 import { findExtension } from '../editor/find.js'
 import { readingExtension, setHere } from '../editor/reading.js'
@@ -14,6 +15,7 @@ import { draftLabel, type Draft } from './drafts.js'
 export interface DraftPaneProps {
   /** The earlier draft on show. Remount (change the `key`) to show another. */
   draft: Draft
+  liveMarkdown: boolean
   /** Every earlier draft, to pick another once there are several. */
   drafts: Draft[]
   onPick: (n: number) => void
@@ -46,6 +48,7 @@ export function DraftPane(p: DraftPaneProps) {
           EditorState.readOnly.of(true),
           keymap.of(defaultKeymap),
           syntax(),
+          liveMarkdown(latest.current.liveMarkdown),
           EditorView.lineWrapping,
           preambleExtension(),
           findExtension(),
@@ -60,6 +63,10 @@ export function DraftPane(p: DraftPaneProps) {
     view.current = v
     return () => v.destroy()
   }, [])
+
+  useEffect(() => {
+    if (view.current) setLiveMarkdown(view.current, p.liveMarkdown)
+  }, [p.liveMarkdown])
 
   useEffect(() => {
     const v = view.current

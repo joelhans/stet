@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { BookOpenText, Cpu, FileText, Monitor, Moon, Palette, Search, Sun, X, type LucideIcon } from 'lucide-react'
+import { BookOpenText, Cpu, Eye, FileText, Monitor, Moon, Palette, Search, Sun, X, type LucideIcon } from 'lucide-react'
 import { listMcpServers, parseRepo, PROVIDERS, providerPreset, type ProviderId, type ResearchSources } from '@stet/ai'
-import { DRAFT_FACES, DRAFT_SIZE, draftFontFamily, LINE_WIDTHS, lineWidthCh, type DraftFont, type Settings, type Theme } from './settings.js'
-import { applyTheme } from './theme.js'
+import { DRAFT_FACES, DRAFT_SIZE, draftFontFamily, LINE_WIDTHS, lineWidthCh, PALETTES, type DraftFont, type Settings } from './settings.js'
+import { previewTheme } from './theme.js'
+import { WitnessPicker } from './Witness.js'
 import { platform } from '../platform/index.js'
 import { Muted, primary } from './Dialog.js'
 
@@ -16,7 +17,7 @@ export interface SettingsPageProps {
   onResetFile: () => void
 }
 
-type Category = 'model' | 'guide' | 'research' | 'appearance' | 'file'
+type Category = 'model' | 'guide' | 'research' | 'appearance' | 'witness' | 'file'
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
@@ -36,8 +37,8 @@ export function SettingsPage({ settings, onSave, onClose, fileName, onResetFile 
   // Show the theme being picked at once; on closing, put back the saved one (the new one, after Save).
   const saved = useRef(settings)
   saved.current = settings
-  useEffect(() => applyTheme(draft.theme), [draft.theme])
-  useEffect(() => () => applyTheme(saved.current.theme), [])
+  useEffect(() => previewTheme(draft.theme, draft.palette), [draft.theme, draft.palette])
+  useEffect(() => () => previewTheme(saved.current.theme, saved.current.palette), [])
 
   // Detect each CLI once per opening; `undefined` is "still checking".
   const [detected, setDetected] = useState<Record<string, string | null | undefined>>({})
@@ -98,8 +99,9 @@ export function SettingsPage({ settings, onSave, onClose, fileName, onResetFile 
       id: 'appearance',
       label: 'Appearance',
       icon: Palette,
-      summary: `${THEME_OPTIONS.find((t) => t.id === draft.theme)!.label} · ${draft.draftFont.face === 'custom' ? draft.draftFont.custom.trim() || 'Default' : DRAFT_FACES.find((f) => f.id === draft.draftFont.face)!.label} · ${draft.draftFont.size}px`,
+      summary: `${paletteLabel(draft.palette)} · ${draft.draftFont.face === 'custom' ? draft.draftFont.custom.trim() || 'Default' : DRAFT_FACES.find((f) => f.id === draft.draftFont.face)!.label} · ${draft.draftFont.size}px`,
     },
+    { id: 'witness', label: 'Witness', icon: Eye, summary: draft.quartet.map((reader) => reader.name).join(' · ') },
     ...(fileName ? [{ id: 'file' as const, label: 'This file', icon: FileText, summary: fileName }] : []),
   ]
 
@@ -280,12 +282,13 @@ export function SettingsPage({ settings, onSave, onClose, fileName, onResetFile 
 
             {category === 'appearance' && (
               <Section title="Appearance">
-                <AppearanceFields
-                  theme={draft.theme}
-                  font={draft.draftFont}
-                  onTheme={(theme) => setDraft({ ...draft, theme })}
-                  onFont={(draftFont) => setDraft({ ...draft, draftFont })}
-                />
+                <AppearanceFields draft={draft} setDraft={setDraft} />
+              </Section>
+            )}
+
+            {category === 'witness' && (
+              <Section title="Witness">
+                <WitnessPicker value={draft.quartet} onChange={(quartet) => setDraft({ ...draft, quartet })} />
               </Section>
             )}
 
@@ -372,7 +375,7 @@ function Segments<T extends string>({
   name: string
   label: string
   value: T
-  options: readonly { id: T; label: string; icon?: LucideIcon; hint?: string }[]
+  options: readonly { id: T; label: string; icon?: LucideIcon; hint?: string; sample?: ReactNode }[]
   onChange: (v: T) => void
 }) {
   return (
@@ -387,6 +390,7 @@ function Segments<T extends string>({
             }`}
           >
             <input type="radio" className="sr-only" name={name} value={o.id} checked={value === o.id} onChange={() => onChange(o.id)} />
+            {o.sample}
             {Icon && <Icon size={16} aria-hidden="true" className={value === o.id ? '' : 'text-muted'} />}
             <span className="font-semibold">{o.label}</span>
             {o.hint && <span className={`text-xs ${value === o.id ? '' : 'text-muted'}`}>{o.hint}</span>}
@@ -403,8 +407,11 @@ const THEME_OPTIONS = [
   { id: 'system', label: 'Match system', icon: Monitor },
 ] as const
 
-/** The theme, then the draft's face, size, and line width, with a sample set in them as the writer changes any. */
-function AppearanceFields({ theme, font, onTheme, onFont }: { theme: Theme; font: DraftFont; onTheme: (t: Theme) => void; onFont: (f: DraftFont) => void }) {
+const paletteLabel = (id: string) => id.charAt(0).toUpperCase() + id.slice(1)
+
+function AppearanceFields({ draft, setDraft }: { draft: Settings; setDraft: (s: Settings) => void }) {
+  const font = draft.draftFont
+  const onFont = (draftFont: DraftFont) => setDraft({ ...draft, draftFont })
   const custom = font.custom.trim()
   const missing = font.face === 'custom' && custom !== '' && !fontInstalled(custom)
   return (
@@ -414,7 +421,34 @@ function AppearanceFields({ theme, font, onTheme, onFont }: { theme: Theme; font
       </Muted>
 
       <Group title="Theme">
-        <Segments name="theme" label="Theme" value={theme} options={THEME_OPTIONS} onChange={onTheme} />
+        <Segments name="theme" label="Theme" value={draft.theme} options={THEME_OPTIONS} onChange={(theme) => setDraft({ ...draft, theme })} />
+      </Group>
+
+      <Group title="Palette">
+        <Segments
+          name="palette"
+          label="Palette"
+          value={draft.palette}
+          options={PALETTES.map((id) => ({
+            id,
+            label: paletteLabel(id),
+            sample: (
+              <span data-palette={id} aria-hidden="true" className="mb-1 flex items-center gap-1 rounded-full border border-line bg-bg px-3 py-1">
+                <span className="size-3 rounded-full bg-fg" />
+                <span className="size-3 rounded-full bg-accent" />
+              </span>
+            ),
+          }))}
+          onChange={(palette) => setDraft({ ...draft, palette })}
+        />
+      </Group>
+
+      <Group title="Markdown">
+        <label className="flex cursor-pointer items-center gap-2 font-semibold">
+          <input type="checkbox" checked={draft.liveMarkdown} onChange={(e) => setDraft({ ...draft, liveMarkdown: e.currentTarget.checked })} />
+          Live Markdown
+        </label>
+        <Muted className="mb-0">Turn off to see the Markdown source as you write.</Muted>
       </Group>
 
       <Group title="Draft font">
@@ -449,7 +483,7 @@ function AppearanceFields({ theme, font, onTheme, onFont }: { theme: Theme; font
                 onChange={(e) => onFont({ ...font, custom: e.currentTarget.value })}
               />
             </label>
-            {missing && <p className="m-0 leading-normal text-caution">{custom} is not installed on this computer, so the draft stays in iA Writer Duo.</p>}
+            {missing && <p className="m-0 leading-normal text-caution">{custom} is not installed on this computer, so the draft stays in Manrope.</p>}
           </>
         )}
       </Group>

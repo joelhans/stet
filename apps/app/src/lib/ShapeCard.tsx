@@ -241,7 +241,7 @@ export function ShapeCard(p: ShapeCardProps) {
   const talkBusy = p.ctx.busyKey === TALK_KEY || p.ctx.researchKey === TALK_KEY
   /** The card is on the talk or on its plan (the plan face falls back to the talk until there is one); a question or a draft being started takes the card over. */
   const planningFace =
-    (p.face === 'talk' || p.face === 'plan') && newFocus === null && !answering && !looking && !confirmingReset ? (p.face === 'plan' && plan ? 'plan' : 'talk') : null
+    (p.face === 'talk' || p.face === 'plan') && !answering && !looking && !confirmingReset ? (p.face === 'plan' && plan ? 'plan' : 'talk') : null
   /** This plan's passes, once made here. */
   const made = plan ? p.passes.filter((x) => x.plan === plan.id) : []
   const planCount = plan ? plan.passes.reduce((n, x) => n + x.points.length, 0) : 0
@@ -333,12 +333,10 @@ export function ShapeCard(p: ShapeCardProps) {
   /** The question is showing: a new pass, or the first pass, which waits to be asked once there is something to read against. */
   const asking = !rewriting && (newFocus !== null || !!pass.unasked)
   /** New pass reads for a focus (From Stet) or splits what someone else said (From someone else). */
-  const [from, setFrom] = useState<'stet' | 'person' | 'talk'>('stet')
+  const [from, setFrom] = useState<'stet' | 'person'>('stet')
   const [who, setWho] = useState('')
   const [said, setSaid] = useState('')
   const [splitting, setSplitting] = useState(false)
-  /** The first thing the writer says in a talk, typed in New pass. */
-  const [talkStart, setTalkStart] = useState('')
   /** A rewrite plan the writer is starting the next draft with, while they pick where it starts from. */
   const [planDraft, setPlanDraft] = useState<Plan | null>(null)
   const [planReply, setPlanReply] = useState('')
@@ -367,6 +365,10 @@ export function ShapeCard(p: ShapeCardProps) {
     setMenu(null)
     run()
   }
+  const openPassQuestion = pick(() => {
+    p.onOpenLetter()
+    setNewFocus(newFocus ?? '')
+  })
   /** The next open point after this one, going round; none when every point is done. */
   const nextOpen = (from: Point | undefined) => {
     const i = from ? points.indexOf(from) : -1
@@ -470,7 +472,7 @@ export function ShapeCard(p: ShapeCardProps) {
         doneElsewhere.map((x) => passRow(x))
       )}
       {!pass.unasked && (
-        <button className={menuItem} role="menuitem" onClick={pick(() => setNewFocus(''))}>
+        <button className={menuItem} role="menuitem" onClick={openPassQuestion}>
           <Plus size={13} className="text-muted" aria-hidden="true" /> New pass…
         </button>
       )}
@@ -498,7 +500,7 @@ export function ShapeCard(p: ShapeCardProps) {
         </>
       )}
       {rewriting && (
-        <button className={menuItem} role="menuitem" onClick={pick(() => setNewFocus(''))}>
+        <button className={menuItem} role="menuitem" onClick={openPassQuestion}>
           <Plus size={13} className="text-muted" aria-hidden="true" /> Have Stet read Draft {p.draft} fresh…
         </button>
       )}
@@ -678,59 +680,32 @@ export function ShapeCard(p: ShapeCardProps) {
       Cancel
     </button>
   )
-  const tab = (which: 'stet' | 'person' | 'talk', text: string) => (
+  const tab = (which: 'stet' | 'person', text: string) => (
     <button
       role="tab"
       aria-selected={from === which}
-      className={`rounded-md border-0 px-2.5 py-1 text-[12px] hover:border-0 ${from === which ? 'bg-panel text-fg shadow-sm' : 'bg-transparent text-muted'}`}
-      onClick={() => {
-        // There is one talk per draft: with one under way, the tab goes back to it instead of starting another.
-        if (which === 'talk' && talkMsgs.length) {
-          setNewFocus(null)
-          p.onTalk()
-        } else setFrom(which)
-      }}
+      className={`border-0 bg-transparent px-0 py-1 text-[13px] font-semibold hover:text-accent ${from === which ? 'text-accent-deep underline decoration-2 underline-offset-4' : 'text-muted'}`}
+      onClick={() => setFrom(which)}
     >
       {text}
     </button>
   )
   const question = (
-    <div className="mt-3 grid gap-2">
-      <span className="inline-flex w-fit gap-0.5 rounded-lg bg-wash p-0.5" role="tablist" aria-label="Where this pass comes from">
+    <div className="mt-3 grid gap-3">
+      <span className="inline-flex gap-4" role="tablist" aria-label="Where this pass comes from">
         {tab('stet', 'From Stet')}
         {tab('person', 'From someone else')}
-        {tab('talk', 'Talk it through')}
       </span>
-      {from === 'talk' ? (
-        <>
-          <p className="m-0 text-[14px] leading-[1.4]">What do you want from the next draft?</p>
-          <p className="m-0 text-[12px] leading-[1.45] text-muted">Paste call notes or feedback, or think out loud about the reader and the argument. When it settles, Stet plans the passes and coaches you through them.</p>
-          <Composer
-            value={talkStart}
-            onChange={setTalkStart}
-            placeholder={p.ctx.canDiscuss ? 'Talk about what you want from the next draft…' : 'Set up a model to talk with the reader.'}
-            disabled={!p.ctx.canDiscuss}
-            onSend={() => {
-              if (!talkStart.trim()) return
-              p.onTalkSend(talkStart, 'talk')
-              setTalkStart('')
-              setNewFocus(null)
-              setFrom('stet')
-              p.onTalk()
-            }}
-          />
-          <span className="mt-1 flex gap-1.5">{cancel}</span>
-        </>
-      ) : from === 'stet' ? (
+      {from === 'stet' ? (
         <>
           {compareOffer}
-          <p className="m-0 text-[14px] leading-[1.4]">What do you want from this pass?</p>
+          <label htmlFor="pass-focus" className="reader-question">What do you want from this pass?</label>
           <textarea
-            className="brief-input text-[13px]"
+            id="pass-focus"
+            className="brief-input w-full text-[14px]"
             rows={3}
-            autoFocus
             value={newFocus ?? ''}
-            placeholder="Leave it empty for the editorial read: does it earn its place, who is it for, does the order carry them?"
+            placeholder="Give me a focus, or leave this blank for a full editorial read."
             onChange={(e) => setNewFocus(e.currentTarget.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
@@ -741,7 +716,7 @@ export function ShapeCard(p: ShapeCardProps) {
           />
           <span className="flex flex-wrap gap-1.5">
             {FOCUS_STARTERS.map((f) => (
-              <button key={f} className="rounded-full px-2.5 py-0.5 text-[12px] text-muted" onClick={() => setNewFocus(f)}>
+              <button key={f} className="rounded-full border-transparent bg-wash px-3 py-1 text-left text-[12px] text-muted hover:bg-accent-soft" onClick={() => setNewFocus(f)}>
                 {f}
               </button>
             ))}
@@ -932,11 +907,11 @@ export function ShapeCard(p: ShapeCardProps) {
         )}
         Draft {p.draft} <ScoreDots key={pass.id} score={impression.score} />
       </p>
-      <p className="mt-3 mb-0 text-[14px] leading-[1.5]">{impression.summary}</p>
+      <p className="reader-question mt-3">{impression.summary}</p>
     </>
   ) : impression ? (
     <>
-      <p className="mt-3 mb-0 text-[14px] leading-[1.5]">{impression.summary}</p>
+      <p className="reader-question mt-3">{impression.summary}</p>
       {impression.readingFor && (
         <p className="mt-2 mb-0 text-[12px] leading-[1.5] text-muted">
           <button
@@ -1064,7 +1039,10 @@ export function ShapeCard(p: ShapeCardProps) {
       )
     ) : (
       <p className={`mt-3 mb-0 ${p.error && !p.reading ? 'text-warn' : 'text-muted'}`}>
-        {p.reading ? 'Reading the whole piece…' : p.error ? (p.error.label === 'Read failed' ? `The read failed: ${p.error.text}` : p.error.text) : 'No letter yet. Stet writes one when it reads the whole piece.'}
+        {p.reading ? 'Reading the whole piece…'
+          : p.error ? (p.error.label === 'Read failed' ? `The read failed: ${p.error.text}` : p.error.text)
+          : !p.ctx.canDiscuss ? 'Shape needs a model in the desktop app. You can still try the offline checks in Line.'
+          : 'No letter yet. Stet writes one when it reads the whole piece.'}
       </p>
     )
 
@@ -1246,7 +1224,7 @@ export function ShapeCard(p: ShapeCardProps) {
 
   const pointFace = onPoint && (
     <>
-      <p className="mt-3 mb-0 text-[14px] leading-[1.4] font-semibold">
+      <p className="reader-question mt-3">
         {point.status === 'done' && <Check size={13} strokeWidth={3} className="mr-1 inline align-[-1px] text-done" aria-label="Done" />}
         {point.brief && <BriefTag field={point.brief} />}
         {point.text}
@@ -1311,6 +1289,12 @@ export function ShapeCard(p: ShapeCardProps) {
   )
   const talkFace = (
     <>
+      {!talkMsgs.length && (
+        <div className="my-3">
+          <h2 className="reader-question">What are you still turning over?</h2>
+          <p className="mt-2 text-muted">Paste feedback or think out loud about the draft. When you’re ready, we can plan the passes together.</p>
+        </div>
+      )}
       {!talkBusy && !planOffer && (plan || talkMsgs.some((m) => m.role === 'reader')) && (
         <span className="mt-2 flex flex-wrap gap-1.5 text-[12px]">
           {plan && (

@@ -115,7 +115,7 @@ export function BriefLetter({ brief, onBriefChange, onDone }: BriefLetterProps) 
 
   return (
     <div className="px-4 pt-3.5 pb-4">
-      <p className="m-0 text-[16px] leading-[1.3]">What is this piece for?</p>
+      <h2 className="reader-question">What is this piece for?</h2>
       <p className="mt-1 mb-4 text-[12px] leading-[1.5] text-muted">
         Optional. Stet takes what you leave blank from the draft, and asks when the draft leaves it unclear. It never writes here.
       </p>

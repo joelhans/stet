@@ -1,5 +1,6 @@
 import { isProviderId, providerPreset, type ProviderId, type ResearchSources } from '@stet/ai'
 import { platform } from '../platform/index.js'
+import { readQuartet, type Quartet } from './quartet.js'
 
 export interface Settings {
   provider: ProviderId
@@ -10,12 +11,17 @@ export interface Settings {
   research: ResearchSources
   /** Light, dark, or whichever the system is set to (`lib/theme.ts`). */
   theme: Theme
+  palette: Palette
+  quartet: Quartet
+  liveMarkdown: boolean
   /** How the draft is set. The interface stays Manrope. */
   draftFont: DraftFont
 }
 
 export const THEMES = ['light', 'dark', 'system'] as const
 export type Theme = (typeof THEMES)[number]
+export const PALETTES = ['periwinkle', 'spearmint', 'mulberry', 'butter', 'porcelain', 'midnight'] as const
+export type Palette = (typeof PALETTES)[number]
 
 /** One of the bundled or system faces, or a font installed on this computer by name (`custom`), at `size` pixels, in a column `width` wide. */
 export interface DraftFont {
@@ -35,14 +41,14 @@ export type LineWidth = (typeof LINE_WIDTHS)[number]['id']
 export const lineWidthCh = (w: LineWidth) => LINE_WIDTHS.find((l) => l.id === w)!.ch
 
 export const DRAFT_FACES = [
-  { id: 'duo', label: 'iA Writer Duo', hint: 'The default: a writing face between mono and proportional.' },
-  { id: 'manrope', label: 'Manrope', hint: 'The interface face: a plain sans.' },
+  { id: 'manrope', label: 'Manrope', hint: 'The default: the same sans as the interface.' },
+  { id: 'duo', label: 'iA Writer Duo', hint: 'A writing face between mono and proportional.' },
   { id: 'serif', label: 'Serif', hint: "Your system's book face, such as New York or Georgia." },
   { id: 'mono', label: 'Monospace', hint: "Your system's code face, such as SF Mono or Consolas." },
   { id: 'custom', label: 'A font on this computer', hint: 'Any font you have installed, by name.' },
 ] as const
 export type DraftFace = (typeof DRAFT_FACES)[number]['id']
-export const DRAFT_SIZE = { min: 13, max: 24, default: 16 }
+export const DRAFT_SIZE = { min: 13, max: 24, default: 18 }
 
 const STACKS: Record<Exclude<DraftFace, 'custom'>, string> = {
   duo: "'iA Writer Duo', 'SF Mono', Menlo, Consolas, monospace",
@@ -54,10 +60,10 @@ const STACKS: Record<Exclude<DraftFace, 'custom'>, string> = {
 /** The CSS font-family for the draft; a custom name falls back to the default face when it is not installed. */
 export function draftFontFamily(f: DraftFont): string {
   const name = f.custom.replace(/["\\]/g, '').trim()
-  return f.face === 'custom' ? (name ? `"${name}", ${STACKS.duo}` : STACKS.duo) : STACKS[f.face]
+  return f.face === 'custom' ? (name ? `"${name}", ${STACKS.manrope}` : STACKS.manrope) : STACKS[f.face]
 }
 
-const DEFAULT_FONT: DraftFont = { face: 'duo', custom: '', size: DRAFT_SIZE.default, width: 'medium' }
+const DEFAULT_FONT: DraftFont = { face: 'manrope', custom: '', size: DRAFT_SIZE.default, width: 'medium' }
 
 function readFont(saved: Partial<DraftFont> | undefined): DraftFont {
   if (!saved) return DEFAULT_FONT
@@ -78,32 +84,41 @@ export interface HouseGuide {
   text: string
 }
 
-function fromPreset(id: ProviderId): Settings {
-  const p = providerPreset(id)
-  return { provider: id, model: p.defaultModel, guide: null, research: { folders: [], repos: [], mcpServers: [] }, theme: 'light', draftFont: DEFAULT_FONT }
+// Concurrent launches of the startup effect share the first roll of the Witness.
+let loading: Promise<Settings> | undefined
+export function loadSettings(): Promise<Settings> {
+  return loading ??= readSettings().finally(() => { loading = undefined })
 }
 
-/** The Claude Code login the writer already has: no key, no bill. */
-const DEFAULTS: Settings = fromPreset('claude-cli')
-
-export async function loadSettings(): Promise<Settings> {
+async function readSettings(): Promise<Settings> {
   const raw = await platform.store.get('settings')
-  if (!raw) return DEFAULTS
+  let saved: Partial<Settings> = {}
   try {
-    const saved = JSON.parse(raw) as Partial<Settings>
-    // A provider this build no longer knows (the HTTP ones went in v0.6) falls
-    // back to the default with its own model: the old model name meant
-    // something only to the old provider.
-    const known = isProviderId(saved.provider)
-    const provider = known ? saved.provider! : DEFAULTS.provider
-    const model = known && typeof saved.model === 'string' ? saved.model : providerPreset(provider).defaultModel
-    const guide = saved.guide && typeof saved.guide.text === 'string' ? saved.guide : null
-    const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x !== '') : [])
-    const research = { folders: strings(saved.research?.folders), repos: strings(saved.research?.repos), mcpServers: strings(saved.research?.mcpServers) }
-    return { provider, model, guide, research, theme: THEMES.includes(saved.theme!) ? saved.theme! : 'light', draftFont: readFont(saved.draftFont) }
+    const parsed = raw && JSON.parse(raw)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) saved = parsed
   } catch {
-    return DEFAULTS
+    // Unreadable settings start with the defaults.
   }
+  // A retired provider's model name meant something only to that provider.
+  const known = isProviderId(saved.provider)
+  const provider = known ? saved.provider! : 'claude-cli'
+  const model = known && typeof saved.model === 'string' ? saved.model : providerPreset(provider).defaultModel
+  const guide = saved.guide && typeof saved.guide.text === 'string' ? saved.guide : null
+  const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x !== '') : [])
+  const research = { folders: strings(saved.research?.folders), repos: strings(saved.research?.repos), mcpServers: strings(saved.research?.mcpServers) }
+  const settings: Settings = {
+    provider, model, guide, research,
+    theme: THEMES.includes(saved.theme!) ? saved.theme! : 'light',
+    palette: PALETTES.includes(saved.palette!) ? saved.palette! : 'periwinkle',
+    draftFont: readFont(saved.draftFont),
+    liveMarkdown: typeof saved.liveMarkdown === 'boolean' ? saved.liveMarkdown : true,
+    quartet: readQuartet(saved.quartet),
+  }
+  // Keep a generated quartet even if the writer never opens Settings.
+  if (JSON.stringify(settings.quartet) !== JSON.stringify(saved.quartet)) {
+    await saveSettings(settings).catch((error) => console.error('Could not save the Witness', error))
+  }
+  return settings
 }
 
 export async function saveSettings(s: Settings): Promise<void> {

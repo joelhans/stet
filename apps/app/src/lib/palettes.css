@@ -1,0 +1,99 @@
+/* Each swatch in Settings carries the same data-palette as the page it previews. */
+[data-palette='periwinkle'] {
+  --paper: #e4e7ff;
+  --ink: #242253;
+  --accent: #372ec9;
+  --night-paper: #191831;
+  --night-ink: #eeedff;
+  --night-accent: #b7b2ff;
+}
+
+[data-palette='spearmint'] {
+  --paper: #dcf5e9;
+  --ink: #123935;
+  --accent: #005d58;
+  --night-paper: #0d2625;
+  --night-ink: #ddfff2;
+  --night-accent: #78e4be;
+}
+
+[data-palette='mulberry'] {
+  --paper: #fce4ef;
+  --ink: #441934;
+  --accent: #97135c;
+  --night-paper: #2e1426;
+  --night-ink: #ffe9f1;
+  --night-accent: #ffa6d0;
+}
+
+[data-palette='butter'] {
+  --paper: #fff2c5;
+  --ink: #422713;
+  --accent: #983310;
+  --night-paper: #2a2016;
+  --night-ink: #fff2cf;
+  --night-accent: #ffc17b;
+}
+
+[data-palette='porcelain'] {
+  --paper: #f9fafc;
+  --ink: #202634;
+  --accent: #374d85;
+  --night-paper: #191c22;
+  --night-ink: #f2f4fa;
+  --night-accent: #b0caff;
+}
+
+[data-palette='midnight'] {
+  --paper: #dce8fb;
+  --ink: #161932;
+  --accent: #08506d;
+  --night-paper: #161932;
+  --night-ink: #f1f4ff;
+  --night-accent: #b2edcf;
+}
+
+/* More specific than app.css's generic dark theme, independent of import order. */
+:root[data-theme][data-palette],
+:root[data-theme] [data-palette] {
+  --color-bg: var(--paper);
+  --color-fg: var(--ink);
+  --color-accent: var(--accent);
+  --color-panel: color-mix(in srgb, var(--color-bg) 30%, white);
+  --color-muted: color-mix(in srgb, var(--color-fg) 76%, var(--color-bg));
+  --color-faint: color-mix(in srgb, var(--color-fg) 57%, var(--color-bg));
+  --color-line: color-mix(in srgb, var(--color-fg) 17%, var(--color-bg));
+  --color-line-strong: color-mix(in srgb, var(--color-fg) 36%, var(--color-bg));
+  --color-wash: color-mix(in srgb, var(--color-fg) 6%, var(--color-bg));
+  --color-bubble: color-mix(in srgb, var(--color-fg) 9%, var(--color-panel));
+  --color-accent-soft: color-mix(in srgb, var(--color-accent) 12%, var(--color-bg));
+  --color-accent-deep: color-mix(in srgb, var(--color-accent) 75%, var(--color-fg));
+  --color-done: #006044;
+  --color-done-soft: color-mix(in srgb, var(--color-done) 11%, var(--color-panel));
+  --color-warn: #a01929;
+  --color-caution: #814109;
+  --color-attr: #90330c;
+  --color-string: #106039;
+  --color-function: #00547e;
+}
+
+:root[data-theme='dark'][data-palette],
+:root[data-theme='dark'] [data-palette] {
+  --color-bg: var(--night-paper);
+  --color-fg: var(--night-ink);
+  --color-accent: var(--night-accent);
+  --color-panel: color-mix(in srgb, var(--color-fg) 5%, var(--color-bg));
+  --color-done: #72ddb6;
+  --color-warn: #ff9b96;
+  --color-caution: #ffc479;
+  --color-attr: #ffb88f;
+  --color-string: #8bd8ac;
+  --color-function: #8cccff;
+}
+
+/* In dark mode the reader's accent and the Done mint are pale, even as fills. */
+:root[data-theme='dark'] :is(.bg-accent, .bg-done, .hover\:bg-done:hover).text-white,
+:root[data-theme='dark'] .hover\:bg-done:hover.hover\:text-white,
+:root[data-theme='dark'] .stet-ask button {
+  color: var(--color-bg);
+}

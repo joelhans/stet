@@ -1,7 +1,7 @@
 import { Decoration, EditorView, GutterMarker, gutter, type DecorationSet } from '@codemirror/view'
 import { RangeSet, StateEffect, StateField, type Extension, type Transaction } from '@codemirror/state'
 import { atDepth, findQuote, type Depth, type Note } from '@stet/core'
-import { Check, MessageSquare, createElement } from 'lucide'
+import { Check, Eye, createElement } from 'lucide'
 
 /** Replace the note set (after a critic run). Anchors are relative to the doc at dispatch time. */
 export const setNotes = StateEffect.define<Note[]>()
@@ -71,7 +71,7 @@ class PinMarker extends GutterMarker {
     el.dataset.noteIds = this.notes.map((n) => n.id).join(' ')
     el.title = this.notes.length === 1 ? `${settled ? 'done' : lead.kind}: ${lead.body}` : `${this.notes.length} notes`
     el.setAttribute('aria-label', el.title)
-    el.append(createElement(settled ? Check : MessageSquare, { width: 14, height: 14, 'stroke-width': 2, 'aria-hidden': 'true' }))
+    el.append(createElement(settled ? Check : Eye, { width: 17, height: 17, 'stroke-width': 2, 'aria-hidden': 'true' }))
     if (this.notes.length > 1) {
       const count = document.createElement('span')
       count.className = 'mn-pin-count'

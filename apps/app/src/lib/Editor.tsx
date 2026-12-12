@@ -3,6 +3,7 @@ import { EditorView, keymap, highlightActiveLine } from '@codemirror/view'
 import { EditorState } from '@codemirror/state'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { syntax } from '../editor/syntax.js'
+import { draftProse, liveMarkdown, setLiveMarkdown } from '../editor/liveMarkdown.js'
 import { notesExtension, notesField, type NotesState } from '../editor/notes.js'
 import { readingExtension } from '../editor/reading.js'
 import { fromDisk, prBase, prBaseHistory } from '../editor/reload.js'
@@ -11,11 +12,12 @@ import { foldPreamble, preambleExtension } from '../editor/preamble.js'
 import { findExtension } from '../editor/find.js'
 import { askExtension } from '../editor/ask.js'
 import { conflictsExtension } from '../editor/conflicts.js'
-import { proseOf, wordCount } from '@stet/core'
+import { wordCount } from '@stet/core'
 
 export interface EditorProps {
   /** Initial document. Remount (change the `key`) to load another one. */
   doc: string
+  liveMarkdown: boolean
   onReady: (view: EditorView) => void
   /** The writer changed the document. Not called for a reload from disk (see `replaceDoc`). */
   onDocChange: () => void
@@ -34,6 +36,7 @@ export interface EditorProps {
 
 export function Editor(props: EditorProps) {
   const host = useRef<HTMLDivElement>(null)
+  const editor = useRef<EditorView | null>(null)
   // CodeMirror holds its own state; the view is built once per mount and
   // reads the latest callbacks through a ref so they never go stale.
   const latest = useRef(props)
@@ -41,12 +44,10 @@ export function Editor(props: EditorProps) {
 
   useEffect(() => {
     // Only prose counts: frontmatter, imports and tags are masked out. The mask keeps offsets, so a selection slices it.
-    let prose = { doc: '', text: '' }
     const countWords = (state: EditorState) => {
-      const doc = state.doc.toString()
-      if (prose.doc !== doc) prose = { doc, text: proseOf(doc) }
-      const selected = state.selection.ranges.reduce((n, r) => n + (r.empty ? 0 : wordCount(prose.text.slice(r.from, r.to))), 0)
-      latest.current.onWords(wordCount(prose.text), selected)
+      const prose = state.field(draftProse)
+      const selected = state.selection.ranges.reduce((n, r) => n + (r.empty ? 0 : wordCount(prose.slice(r.from, r.to))), 0)
+      latest.current.onWords(wordCount(prose), selected)
     }
     const view = new EditorView({
       parent: host.current!,
@@ -57,6 +58,7 @@ export function Editor(props: EditorProps) {
           prBaseHistory,
           keymap.of([...defaultKeymap, ...historyKeymap]),
           syntax(),
+          liveMarkdown(latest.current.liveMarkdown),
           highlightActiveLine(),
           EditorView.lineWrapping,
           notesExtension(),
@@ -85,12 +87,17 @@ export function Editor(props: EditorProps) {
     // Scrolling does not go through the update listener.
     const onScroll = () => latest.current.onLayout()
     view.scrollDOM.addEventListener('scroll', onScroll, { passive: true })
+    editor.current = view
     latest.current.onReady(view)
     return () => {
       view.scrollDOM.removeEventListener('scroll', onScroll)
       view.destroy()
     }
   }, [])
+
+  useEffect(() => {
+    if (editor.current) setLiveMarkdown(editor.current, props.liveMarkdown)
+  }, [props.liveMarkdown])
 
   // Pins live in a gutter outside the content DOM, so their clicks come up through React.
   function onClick(event: MouseEvent<HTMLDivElement>) {

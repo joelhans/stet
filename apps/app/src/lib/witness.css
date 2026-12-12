@@ -1,0 +1,108 @@
+.witness {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  max-width: 245px;
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+
+.witness-eye {
+  /* The whites and pupils stay light and dark even on dark paper. */
+  --shine: oklch(from var(--color-panel) 1 0 h);
+  --ink: oklch(from var(--color-accent) .23 .065 h);
+  --lag: 0ms;
+  --blink: 4s;
+  display: block;
+  color: var(--color-accent);
+  overflow: visible;
+  width: 30px;
+  flex: none;
+}
+
+.witness .witness-eye {
+  width: 25%;
+  transform: var(--pose) var(--build);
+}
+
+.witness-eye:nth-child(1) { --pose: rotate(-12deg) scale(.98); }
+.witness-eye:nth-child(2) { --pose: translateY(-8%) rotate(-5deg) scale(1.12); }
+.witness-eye:nth-child(3) { --pose: translateY(4%) rotate(5deg) scale(.88); }
+.witness-eye:nth-child(4) { --pose: translateY(-3%) rotate(13deg) scale(1.04); }
+
+.witness-signature .witness-eye { width: 13px; }
+.witness-lid, .witness-iris, .witness-awake { transform-origin: 32px 24px; }
+.witness-iris { transform: scale(var(--pupil, 1)); }
+.witness-gaze { transform: translate(-4px, 1px); }
+.witness[data-comparing='true'] .witness-eye:nth-child(n+3) .witness-gaze { transform: translate(4px, 1px); }
+.witness-sleep { opacity: 0; }
+:is(.witness, .witness-signature)[data-state='asleep'] .witness-awake { opacity: 0; }
+:is(.witness, .witness-signature)[data-state='asleep'] .witness-sleep { opacity: 1; }
+
+/* No ticking clock at rest. A click restarts the wink even during a read. */
+@media (prefers-reduced-motion: no-preference) {
+  .witness[data-state='awake'] .witness-lid {
+    animation: witness-wink 320ms ease-in-out var(--lag);
+  }
+  .witness[data-state='awake'] .witness-eye {
+    animation: witness-arrive 510ms cubic-bezier(.25,.9,.3,1.5) var(--lag) backwards;
+  }
+  .witness[data-state='asleep'] .witness-lid {
+    animation: witness-settle 420ms ease-out var(--lag);
+  }
+  :is(.witness, .witness-signature)[data-state='reading'] .witness-awake {
+    animation: witness-blink var(--blink) linear var(--lag) infinite;
+  }
+  :is(.witness, .witness-signature)[data-state='reading'] .witness-gaze {
+    animation: witness-scan 7s ease-in-out var(--lag) infinite both;
+  }
+  .witness[data-state='reading'] .witness-lid {
+    animation: witness-lean 7s ease-in-out var(--lag) infinite;
+  }
+  .witness[data-state='reading'][data-comparing='true'] .witness-gaze {
+    animation-name: witness-compare;
+  }
+}
+
+@keyframes witness-arrive {
+  from { translate: -4px 6px; scale: .78; }
+  to { translate: 0; scale: 1; }
+}
+@keyframes witness-wink {
+  42%, 54% { transform: scaleY(.06); }
+}
+@keyframes witness-settle {
+  45% { transform: translateY(4px) scaleY(.3); }
+}
+@keyframes witness-blink {
+  0%, 6%, 100% { transform: scaleY(1); }
+  3% { transform: scaleY(.07); }
+}
+@keyframes witness-lean {
+  0%, 41%, 100% { transform: none; }
+  6%, 32% { transform: translateY(-5px) rotate(-5deg); }
+  49%, 74% { transform: translateY(-3px) rotate(4deg); }
+  86%, 95% { transform: translateY(-1px) scaleY(.88); }
+}
+/* Short lines, a return to the top, then a second look at the last few words. */
+@keyframes witness-scan {
+  0%, 44%, 100% { transform: translate(-7px, -3px); }
+  11%, 58% { transform: translate(6px, -2px); }
+  13%, 60% { transform: translate(-7px, 0); }
+  25%, 70% { transform: translate(5px, 1px); }
+  27%, 72% { transform: translate(-7px, 3px); }
+  37%, 41%, 82% { transform: translate(4px, 4px); }
+  86%, 90% { transform: translate(-2px, 3px); }
+  96% { transform: translate(6px, 4px); }
+}
+@keyframes witness-compare {
+  0%, 51%, 100% { transform: translate(-9px, -2px); }
+  9%, 60% { transform: translate(-2px, -2px); }
+  13%, 64% { transform: translate(2px, -2px); }
+  22%, 73% { transform: translate(9px, -2px); }
+  26%, 77% { transform: translate(-9px, 3px); }
+  34%, 85% { transform: translate(-2px, 3px); }
+  38%, 89% { transform: translate(2px, 3px); }
+  47%, 97% { transform: translate(9px, 3px); }
+}

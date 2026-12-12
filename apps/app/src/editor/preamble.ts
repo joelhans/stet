@@ -116,7 +116,10 @@ const hidePlugin = ViewPlugin.fromClass(
 
 function label(state: EditorState, range: { from: number; to: number }): string {
   const text = state.sliceDoc(range.from, range.to)
-  if (text.startsWith('---')) return `Frontmatter, ${text.split('\n').length - 2} lines`
+  if (text.startsWith('---')) {
+    const lines = text.split('\n').length - 2
+    return `Frontmatter, ${lines} ${lines === 1 ? 'line' : 'lines'}`
+  }
   const imports = text.split('\n').filter((l) => /^import\s/.test(l)).length
   const exports = text.split('\n').filter((l) => /^export\s/.test(l)).length
   const parts = [imports && `${imports} ${imports === 1 ? 'import' : 'imports'}`, exports && `${exports} ${exports === 1 ? 'export' : 'exports'}`]

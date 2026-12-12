@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Activity, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EditorView } from '@codemirror/view'
 import type { StateEffect } from '@codemirror/state'
 import { openSearchPanel } from '@codemirror/search'
@@ -53,7 +53,8 @@ import {
   type ModelClient,
 } from '@stet/ai'
 import { Editor } from './lib/Editor.js'
-import { ReaderPill } from './lib/ReaderPill.js'
+import { LineReader, places, Reader, type Place } from './lib/Reader.js'
+import { BriefLetter } from './lib/BriefLetter.js'
 import { type AskAbout, ShapeCard } from './lib/ShapeCard.js'
 import { NoteMargin, type LineBubble } from './lib/NoteBubble.js'
 import { CARD_DEFAULT, loadCardWidth, loadDraftWidth, loadMarginOpen, saveCardWidth, saveDraftWidth, saveMarginOpen } from './lib/marginStore.js'
@@ -244,8 +245,11 @@ export function App() {
   /** The brief is the dock's body until the writer says Done. It is not a step, and nothing waits on it. */
   const [briefOpen, setBriefOpen] = useState(false)
   /** The Shape card is out (it shows only at Shape), and which face it shows: the letter, or the point the pass is on. */
-  const [cardOpen, setCardOpen] = useState(true)
+  const [cardOpen, setCardOpen] = useState(false)
+  const [splitting, setSplitting] = useState(false)
   const [cardFace, setCardFace] = useState<CardFace>('letter')
+  const planning = cardFace === 'talk' || cardFace === 'plan'
+  const place: Place = !cardOpen ? 'Write' : briefOpen ? 'Brief' : depth === 'line' ? 'Line' : planning ? 'Talk' : 'Shape'
   /** The writer has said something in the brief; otherwise the reader takes all of it from the draft. */
   const hasBrief = briefSaid(brief)
 
@@ -259,7 +263,7 @@ export function App() {
       case 'codex-cli':
         return platform.commands && !missingProgram ? createCodexCliClient(platform.commands, model) : null
     }
-  }, [settings, missingProgram])
+  }, [settings?.provider, settings?.model, missingProgram])
   /** The model critic, kept across runs so it remembers the sections it has read. */
   const modelCritic = useMemo<Critic | null>(() => (client ? composeCritics([heuristicCritic, aiCritic(client)]) : null), [client])
   const critic: Critic = modelCritic ?? heuristicCritic
@@ -297,9 +301,10 @@ export function App() {
     root.setProperty('--draft-width', `${lineWidthCh(draftFont.width)}ch`)
   }, [draftFont])
   const theme = settings?.theme
+  const palette = settings?.palette
   useEffect(() => {
-    if (theme) applyTheme(theme)
-  }, [theme])
+    if (theme && palette) applyTheme(theme, palette)
+  }, [theme, palette])
 
   const [booted, setBooted] = useState(false)
   useEffect(() => {
@@ -1022,7 +1027,7 @@ export function App() {
       const thread = [...(latest.current.discussions[TALK_KEY] ?? sent), reply]
       setDiscussions((d) => ({ ...d, [TALK_KEY]: thread }))
       latest.current.discussions = { ...latest.current.discussions, [TALK_KEY]: thread }
-      if (reply.plan) setCardFace('plan')
+      if (reply.plan) setCardFace((face) => face === 'talk' ? 'plan' : face)
       if (reply.suggestLookup) void lookUp(TALK_KEY, null, reply.suggestLookup)
     } catch (e) {
       if (!controller.signal.aborted) setDiscussErrors((errs) => ({ ...errs, [TALK_KEY]: errorText(e) }))
@@ -1292,12 +1297,31 @@ export function App() {
     v.dispatch({ effects: [setNotes.of([]), setNotesDepth.of(DEFAULT_DEPTH), setNotesPass.of(on)] })
   }
 
-  /** Step to Shape or Line to have the reader read there now (which puts the brief away). */
+  /** Only the editorial steps initiate a read. Talk uses Shape's conversation without asking for a pass. */
+  function visit(next: Place) {
+    if (next === 'Write') {
+      loop.current?.cancelPending()
+      toggleBrief(false)
+      setCardOpen(false)
+      view.current?.focus()
+    } else if (next === 'Brief') toggleBrief(true)
+    else if (next === 'Talk') {
+      loop.current?.cancelPending()
+      setCardOpen(true)
+      toggleBrief(false)
+      setSelectedId(null)
+      setDepth('shape')
+      if (!planning) setCardFace('talk')
+    } else {
+      if (planning) setCardFace('letter')
+      changeDepth(next === 'Shape' ? 'shape' : 'line')
+    }
+  }
+
   function changeDepth(next: Depth) {
-    // Stepping opens the dock on the step's work: the Shape card, Line's notes.
     setCardOpen(true)
-    setBriefOpen(false)
-    if (next === depth) return
+    toggleBrief(false)
+    if (next === depth && cardOpen && !planning && !briefOpen) return
     setDepth(next)
     latest.current.depth = next
     setSelectedId(null)
@@ -1330,7 +1354,7 @@ export function App() {
   const cardRoom = mainWidth - DRAFT_MIN - CARD_GAP - (paneShown ? PANE_MIN + DIVIDER : 0)
   const cardWidth = Math.round(Math.max(CARD_MIN, Math.min(cardChosen, CARD_MAX, cardRoom)))
   /** The strip the draft's scroller leaves on the right for the card (and Line's bubbles); the draft centers in what is left. */
-  const strip = cardWidth + CARD_GAP
+  const strip = cardOpen ? cardWidth + CARD_GAP : 0
   const WORKING_MIN = DRAFT_MIN + strip
   /** Drag the card's left edge; the width is kept for every file. */
   function dragCard(e: React.PointerEvent<HTMLDivElement>) {
@@ -1441,6 +1465,7 @@ export function App() {
   const pane = shownDraft && (
     <DraftPane
       key={`${editorKey}:${shownDraft.n}`}
+      liveMarkdown={settings?.liveMarkdown ?? true}
       draft={shownDraft}
       drafts={drafting.drafts}
       onPick={setPaneDraft}
@@ -1478,7 +1503,7 @@ export function App() {
 
   /** The pass on screen, and the point its card is turned to (none on the letter, at another step, or with the card away). */
   const shownPass = passes.find((p) => p.id === activePass) ?? passes[0]!
-  const workingPoint = depth === 'shape' && cardOpen && cardFace === 'point' ? (shownPass.points.find((x) => x.id === shownPass.current) ?? undefined) : undefined
+  const workingPoint = place === 'Shape' && cardFace === 'point' ? (shownPass.points.find((x) => x.id === shownPass.current) ?? undefined) : undefined
   // The draft marks the point's passage with the reading brace, labeled "here"; it follows edits on its own from then on.
   useEffect(() => {
     view.current?.dispatch({ effects: setHere.of(spotOf(workingPoint)) })
@@ -1539,7 +1564,6 @@ export function App() {
   const toggleMarginRef = useRef(toggleMargin)
   toggleMarginRef.current = toggleMargin
 
-  /** Put the Shape card away or bring it out; from another step, go to Shape, which brings it out. */
   /** The earlier draft beside the working one: out or away (⌘⇧D, the header's button, the pane's X). */
   function togglePane() {
     if (!latest.current.drafting.drafts.length) return
@@ -1550,7 +1574,9 @@ export function App() {
   togglePaneRef.current = togglePane
 
   function toggleCard() {
-    setCardOpen((o) => !o)
+    if (cardOpen) visit('Write')
+    else if (briefOpen || planning) setCardOpen(true)
+    else changeDepth(depth)
   }
   const toggleCardRef = useRef(toggleCard)
   toggleCardRef.current = toggleCard
@@ -1752,7 +1778,7 @@ export function App() {
     setDiscussErrors({})
     setDiscussBusy(null)
     setSelectedId(null)
-    setCardOpen(true)
+    setCardOpen(text.length > 0)
     setCardFace('letter')
     setEditorKey((k) => k + 1) // remount the editor with the new document
     if (path && pr) void checkPr(path, pr)
@@ -1787,7 +1813,9 @@ export function App() {
     await saveSettings(next)
     await checkProgram(next)
     setShowSettings(false)
-    void loop.current?.runNow()
+    if ((place === 'Shape' || place === 'Line') && (settings?.provider !== next.provider || settings.model !== next.model || settings.guide !== next.guide || missingProgram)) {
+      void loop.current?.runNow()
+    }
   }
 
   async function onBriefChange(next: Brief) {
@@ -1919,6 +1947,9 @@ export function App() {
 
   /** The pill's Read again and the View menu's: read everything from scratch. */
   function rereadNow() {
+    setCardOpen(true)
+    toggleBrief(false)
+    if (planning) setCardFace('letter')
     void loop.current?.reread()
   }
 
@@ -1926,7 +1957,10 @@ export function App() {
   function toggleBrief(open = !latest.current.briefOpen) {
     latest.current.briefOpen = open
     setBriefOpen(open)
-    if (open) setCardOpen(true)
+    if (open) {
+      loop.current?.cancelPending()
+      setCardOpen(true)
+    }
   }
 
   /** ⌘F from the menu: search whichever draft has focus, the working one otherwise. */
@@ -2001,32 +2035,50 @@ export function App() {
   }, [])
 
 
+  const busy = status === 'thinking' || comparing || splitting || !!discussBusy || !!researchKey || !!checking || !!rescoring || openingIds.length > 0
+  const reader = settings && { busy, quartet: settings.quartet, reading: status === 'thinking', error: status === 'error' ? statusError : null, waitingForDraft, onReread: rereadNow }
   return (
-    <div className="grid h-full grid-rows-[auto_1fr]">
-      {/* The header names the file. On desktop every command is in the menu bar; the browser build keeps Open, Save, and Settings here. */}
-      <header className="flex min-w-0 items-center gap-2.5 overflow-hidden border-b border-line bg-panel px-3.5 py-2 text-[13px] whitespace-nowrap">
-        <Wordmark reading={status === 'thinking'} className="mr-1.5" />
-        {!platform.menu && (
-          <>
-            <button onClick={() => void open()}>Open</button>
+    <div className="canvas grid h-full grid-rows-[auto_minmax(0,1fr)_auto]" data-place={place}>
+      <header className="flex items-center justify-between px-[3vw] pt-5 pb-3">
+        <button popoverTarget="file-actions" className="quiet-action" aria-label="File and settings" title={`${fileName}${dirty ? ' · Unsaved' : ''}`}>
+          <Wordmark reading={busy} asleep={!cardOpen && !busy} />
+          {dirty && <span className="size-1.5 self-start rounded-full bg-accent" aria-label="Unsaved" />}
+        </button>
+        <div popover="auto" id="file-actions" className="fixed top-19 left-[3vw] m-0 w-64 rounded-2xl border border-line bg-panel p-3 text-sm text-fg shadow-lg">
+          <p className="truncate px-2 font-semibold" title={prFile?.path ?? filePath ?? fileName}>{fileName}</p>
+          <p className="mb-2 px-2 text-xs text-muted">{dirty ? 'Unsaved · ' : ''}{criticLabel}</p>
+          <div className="grid" onClick={(e) => e.currentTarget.parentElement?.hidePopover()}>
+            <button onClick={() => void newDraft()}>New draft</button>
+            <button onClick={() => void open()}>Open…</button>
+            {platform.commands && platform.files && <button onClick={() => setShowOpenPr(true)}>Open PR…</button>}
             <button onClick={() => void save()}>Save</button>
-          </>
+            <button onClick={() => setShowSettings(true)}>Settings…</button>
+          </div>
+        </div>
+        {reader && place === 'Line' && (
+          <LineReader {...reader} notes={shownNotes(notesState)} marginOpen={marginOpen} onToggleMargin={toggleMargin} lineRead={read.line === briefKey(brief)} />
         )}
-        <span className="min-w-0 shrink truncate" title={prFile ? prFile.path : (filePath ?? fileName)}>
-          {fileName}
-          {dirty ? ' •' : ''}
-        </span>
+        <nav aria-label="Writing environment" className="flex items-center gap-[1vw]">
+          {places.map((name) => (
+            <button key={name} className="quiet-action" aria-pressed={place === name} onClick={() => visit(name)}>{name}</button>
+          ))}
+        </nav>
+      </header>
+      <footer className="row-start-3 flex min-w-0 items-center gap-3 overflow-hidden px-[3vw] py-3 text-xs font-medium whitespace-nowrap text-muted">
+        <button className="quiet-action min-w-0" popoverTarget="file-actions" title={filePath ?? fileName}>
+          <span className="truncate">{fileName}{dirty ? ' •' : ''}</span>
+        </button>
         {drafting.drafts.length > 0 && (
-          <span className="inline-flex shrink-0 items-stretch overflow-hidden rounded-md border border-line">
-            <span className="px-2 py-1">Draft {drafting.draft}</span>
+          <span className="inline-flex shrink-0 items-center gap-2">
+            Draft {drafting.draft}
             <button
-              className={`inline-flex items-center gap-1 rounded-none border-0 border-l border-line px-2 hover:border-line hover:bg-wash ${drafting.pane.open ? 'bg-wash' : ''}`}
+              className="quiet-action aria-pressed:text-accent-deep"
               onClick={togglePane}
               aria-pressed={drafting.pane.open}
               aria-label={`Draft ${shownDraft?.n} beside this one`}
               title={`${drafting.pane.open ? 'Put away' : 'Bring out'} Draft ${shownDraft?.n} beside this one (⌘⇧D)`}
             >
-              <Columns2 size={13} strokeWidth={1.75} aria-hidden /> {shownDraft?.n}
+              <Columns2 size={13} strokeWidth={1.75} aria-hidden /> {paneShown ? 'Hide' : 'Show'} Draft {shownDraft?.n}
             </button>
           </span>
         )}
@@ -2056,19 +2108,19 @@ export function App() {
             Commit
           </button>
         )}
-        {!platform.menu && (
-          <button
-            className="shrink-0 border-transparent bg-transparent p-1 text-muted hover:border-line hover:text-fg"
-            onClick={() => setShowSettings(true)}
-            aria-label="Settings"
-            title={`Settings · ${criticLabel}`}
-          >
-            <SettingsIcon size={15} strokeWidth={1.75} aria-hidden />
-          </button>
+        {settings && (
+          <button className="quiet-action" aria-pressed={settings.liveMarkdown} title="Switch between live Markdown and source" onClick={() => {
+            const next = { ...settings, liveMarkdown: !settings.liveMarkdown }
+            setSettings(next)
+            void saveSettings(next)
+          }}>{settings.liveMarkdown ? 'Live Markdown' : 'Source'}</button>
         )}
-      </header>
+        <button className="quiet-action" onClick={() => setShowSettings(true)} aria-label="Settings" title={`Settings · ${criticLabel}`}>
+          <SettingsIcon size={16} strokeWidth={1.75} aria-hidden />
+        </button>
+      </footer>
 
-      <main className="grid min-h-0">
+      <main className="row-start-2 grid min-h-0">
         <div className="grid min-h-0 grid-rows-[auto_1fr]">
           {(prNewer !== null || prMerged !== null || onDisk !== null || updateBar !== null || shownLoginBar !== null) && (
             <div>
@@ -2217,13 +2269,14 @@ export function App() {
             {/* Not until the last file has reopened, so an empty draft never flashes up before it. */}
             {booted && <Editor
               key={editorKey}
+              liveMarkdown={settings?.liveMarkdown ?? true}
               doc={initialDoc}
               onReady={onReady}
-              onAsk={client && depth === 'shape' ? (quote) => askAboutPassage(drafting.draft, quote) : null}
+              onAsk={client && place === 'Shape' ? (quote) => askAboutPassage(drafting.draft, quote) : null}
               onDocChange={() => {
                 setDirty(true)
                 if (latest.current.prFile) syncUncommitted()
-                loop.current?.touch()
+                if (place === 'Shape' || place === 'Line') loop.current?.touch()
                 touchPoint()
                 checkMoved()
               }}
@@ -2251,33 +2304,27 @@ export function App() {
                   <span className="w-px bg-transparent group-hover:bg-line-strong" />
                 </div>
               ))}
-            {margin && (
+            {place === 'Line' && margin && (
               <NoteMargin lines={margin.lines} left={margin.left} selectedId={selectedId} ctx={noteCtx} onOpen={togglePin} onClose={() => setSelectedId(null)} />
             )}
-            <ReaderPill
-              notes={shownNotes(notesState)}
-              depth={depth}
-              onDepthChange={changeDepth}
+            {reader && <Activity mode={cardOpen && place !== 'Line' ? 'visible' : 'hidden'}>
+            <Reader
+              {...reader}
+              place={place}
+              comparing={comparing || paneShown}
               pass={shownPass}
               passes={passes}
-              cardOpen={cardOpen}
-              rewriting={drafting.drafts.length > 0 && passes.length === 1 && !!passes[0]!.unasked ? drafting.draft : null}
-              planning={depth === 'shape' && (cardFace === 'talk' || cardFace === 'plan') ? cardFace : null}
-              onToggleCard={toggleCard}
-              marginOpen={marginOpen}
-              onToggleMargin={toggleMargin}
-              reading={status === 'thinking'}
-              error={status === 'error' ? statusError : null}
-              waitingForDraft={waitingForDraft}
-              lineRead={read.line !== undefined}
-              brief={brief}
-              onBriefChange={(b) => void onBriefChange(b)}
-              briefOpen={briefOpen}
-              onBriefDone={() => toggleBrief(false)}
               width={cardWidth}
               onResize={dragCard}
-              shape={
-                    <ShapeCard
+            >
+              {briefOpen && (
+                <div className="stet-scroll min-h-0">
+                  <BriefLetter brief={brief} onBriefChange={(b) => void onBriefChange(b)} onDone={() => toggleBrief(false)} />
+                </div>
+              )}
+              <Activity mode={briefOpen ? 'hidden' : 'visible'}>
+                  <ShapeCard
+                    key={editorKey}
                     passes={passes}
                     activePass={activePass}
                     face={cardFace}
@@ -2303,7 +2350,10 @@ export function App() {
                     onJump={jumpToSpot}
                     onSelectPass={selectPass}
                     onNewPass={startPass}
-                    onNewReview={startReview}
+                    onNewReview={async (name, feedback) => {
+                      setSplitting(true)
+                      try { await startReview(name, feedback) } finally { setSplitting(false) }
+                    }}
                     onStartOver={() => startOver()}
                     draft={drafting.draft}
                     earlier={drafting.drafts}
@@ -2329,9 +2379,9 @@ export function App() {
                       void discuss(pieceKey(activePass), null, text, about ?? undefined)
                     }}
                   />
-              }
-              onReread={rereadNow}
-            />
+              </Activity>
+            </Reader>
+            </Activity>}
           </div>
           </div>
         </div>
@@ -2341,6 +2391,7 @@ export function App() {
       {showCommit && prFile && <CommitDialog file={prFile} onCommit={commitPr} onClose={() => setShowCommit(false)} />}
       {showWelcome && settings && (
         <Welcome
+          quartet={settings.quartet}
           provider={settings.provider}
           onPick={(provider) => void onSaveSettings({ ...settings, provider, model: providerPreset(provider).defaultModel })}
           onSample={() => void openSample()}

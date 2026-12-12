@@ -8,6 +8,7 @@ export type CritiqueStatus = 'idle' | 'thinking' | 'error'
 export interface CritiqueLoop {
   /** Call after any document change; the loop debounces. */
   touch(): void
+  cancelPending(): void
   /** Run now, cancelling any pending or in-flight run. */
   runNow(): Promise<void>
   /** Read the whole piece again from scratch, with the earlier notes and the writer's replies in mind. */
@@ -239,6 +240,9 @@ export function startCritiqueLoop(opts: {
     touch() {
       if (timer) clearTimeout(timer)
       timer = setTimeout(() => void run(), opts.idleMs())
+    },
+    cancelPending() {
+      if (timer) clearTimeout(timer)
     },
     runNow() {
       if (timer) clearTimeout(timer)

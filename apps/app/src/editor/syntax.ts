@@ -11,8 +11,8 @@ import type { Extension } from '@codemirror/state'
  * so the words stand out. Colors are the app's own, not a code theme.
  */
 const proseHighlight = HighlightStyle.define([
-  { tag: t.heading1, fontWeight: '700', fontSize: '1.3em' },
-  { tag: t.heading2, fontWeight: '700', fontSize: '1.15em' },
+  { tag: t.heading1, fontWeight: '800', fontSize: '1.78em', lineHeight: '1.2', letterSpacing: '-.045em' },
+  { tag: t.heading2, fontWeight: '750', fontSize: '1.3em', letterSpacing: '-.025em' },
   { tag: [t.heading3, t.heading4, t.heading5, t.heading6], fontWeight: '700' },
   { tag: t.emphasis, fontStyle: 'italic' },
   { tag: t.strong, fontWeight: '700' },

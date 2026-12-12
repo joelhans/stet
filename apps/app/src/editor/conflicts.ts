@@ -132,7 +132,7 @@ function decorate(state: EditorState): DecorationSet {
   return Decoration.set(ranges, true)
 }
 
-const conflictField = StateField.define<DecorationSet>({
+export const conflictField = StateField.define<DecorationSet>({
   create: decorate,
   update: (deco, tr) => (tr.docChanged ? decorate(tr.state) : deco),
   provide: (f) => [EditorView.decorations.from(f), EditorView.atomicRanges.of((view) => view.state.field(f))],
