@@ -129,8 +129,8 @@ const label = 'text-sm font-semibold text-accent-deep'
         <p class="text-sm font-semibold tracking-wide text-accent-soft uppercase">The promise</p>
         <h2 class="mt-6 max-w-4xl text-4xl md:text-6xl">There is no button that puts its words in your draft.</h2>
         <p class="mt-6 max-w-2xl text-lg text-bg/70">
-          Not hidden, not in a menu, not behind a setting. Its letters, points and notes say what a reader runs into and the
-          move to try, never the words. It keeps your earlier drafts and never carries wording from one to the next. Ask it for an
+          Not hidden, not in a menu, not behind a setting, and not a line in a prompt that a long chat can forget. Its letters,
+          points and notes say what a reader runs into and the move to try, never the words. It keeps your earlier drafts and never carries wording from one to the next. Ask it for an
           example and it will give you one, in the conversation; the only way it reaches the page is if you type it.
         </p>
       </div>
@@ -171,7 +171,10 @@ const label = 'text-sm font-semibold text-accent-deep'
 
     <section id="download" class="mx-auto max-w-6xl px-6 pb-32 text-center">
       <h2 class="text-4xl md:text-6xl">Let it stand.</h2>
-      <p class="mx-auto mt-6 max-w-xl text-lg text-muted">A desktop app that reads with the Claude or Codex login you already have.</p>
+      <p class="mx-auto mt-6 max-w-xl text-lg text-muted">
+        A desktop app that reads with the Claude or Codex login you already have. Your draft goes to that CLI's provider and
+        nowhere else: no account, no server, no telemetry.
+      </p>
       <ul class="mx-auto mt-12 grid max-w-4xl gap-4 text-left md:grid-cols-3">
         {
           downloads.map((d) => (

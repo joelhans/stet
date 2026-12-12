@@ -117,6 +117,8 @@ export function App() {
   const loop = useRef<CritiqueLoop | null>(null)
 
   const [fileName, setFileName] = useState('untitled.md')
+  /** The header's word count: prose in the draft, and in the selection while there is one. */
+  const [words, setWords] = useState({ all: 0, selected: 0 })
   const fileHandle = useRef<unknown>(null)
   /** The open file's path on desktop; null in the browser build or for an unsaved document. */
   const [filePath, setFilePath] = useState<string | null>(null)
@@ -1989,6 +1991,10 @@ export function App() {
             </button>
           </span>
         )}
+        <span className="shrink-0 text-muted tabular-nums" title="Words of prose; frontmatter, imports and tags do not count">
+          {words.selected > 0 && `${words.selected.toLocaleString()} of `}
+          {words.all.toLocaleString()} {words.all === 1 ? 'word' : 'words'}
+        </span>
         <span className="min-w-0 flex-1" />
         {prFile && (
           <button
@@ -2155,6 +2161,7 @@ export function App() {
                 checkMoved()
               }}
               onPrBase={onPrBase}
+              onWords={(all, selected) => setWords((w) => (w.all === all && w.selected === selected ? w : { all, selected }))}
               onNotesChange={setNotesState}
               onPinClick={togglePin}
               onLayout={() => {

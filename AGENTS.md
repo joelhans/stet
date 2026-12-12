@@ -234,8 +234,10 @@ A writing tool where AI critiques and questions but never writes.
   "Limit reached" when the plan's usage ran out, with the one step on hover:
   `cliTrouble` in `packages/ai/src/cli.ts`, `failureLabel`). The header carries nothing about the reader: the
   wordmark's dots animate while it reads. The header only names the
-  file: the name (with " •" while unsaved), the draft, the PR's repo and
-  branch, and Commit only while there is something to commit. Every
+  file: the name (with " •" while unsaved), the draft, its word count
+  (prose only, `proseOf`; "49 of 291 words" while there is a selection;
+  `onWords` from `Editor.tsx`), the PR's repo and branch, and Commit only
+  while there is something to commit. Every
   command and shortcut is in the native menu bar
   (`platform/tauriMenu.ts`, built from the webview with Tauri's menu API
   and set once; App's `menuActions` are what each item calls, and

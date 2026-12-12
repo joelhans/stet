@@ -11,6 +11,7 @@ import { foldPreamble, preambleExtension } from '../editor/preamble.js'
 import { findExtension } from '../editor/find.js'
 import { askExtension } from '../editor/ask.js'
 import { conflictsExtension } from '../editor/conflicts.js'
+import { proseOf, wordCount } from '@stet/core'
 
 export interface EditorProps {
   /** Initial document. Remount (change the `key`) to load another one. */
@@ -27,6 +28,8 @@ export interface EditorProps {
   onPrBase: (pr: PrFile) => void
   /** Ask Stet about the selected passage; null while asking is off. */
   onAsk: ((quote: string) => void) | null
+  /** Words of prose in the draft and in the selection (0 without one), on load and whenever either changes. */
+  onWords: (words: number, selected: number) => void
 }
 
 export function Editor(props: EditorProps) {
@@ -37,6 +40,14 @@ export function Editor(props: EditorProps) {
   latest.current = props
 
   useEffect(() => {
+    // Only prose counts: frontmatter, imports and tags are masked out. The mask keeps offsets, so a selection slices it.
+    let prose = { doc: '', text: '' }
+    const countWords = (state: EditorState) => {
+      const doc = state.doc.toString()
+      if (prose.doc !== doc) prose = { doc, text: proseOf(doc) }
+      const selected = state.selection.ranges.reduce((n, r) => n + (r.empty ? 0 : wordCount(prose.text.slice(r.from, r.to))), 0)
+      latest.current.onWords(wordCount(prose.text), selected)
+    }
     const view = new EditorView({
       parent: host.current!,
       state: EditorState.create({
@@ -63,12 +74,14 @@ export function Editor(props: EditorProps) {
             const after = update.state.field(notesField)
             if (before !== after) latest.current.onNotesChange(after)
             if (update.docChanged || update.geometryChanged || update.viewportChanged) latest.current.onLayout()
+            if (update.docChanged || update.selectionSet) countWords(update.state)
           }),
         ],
       }),
     })
     // Frontmatter and MDX imports start folded; the writer is here for the prose.
     foldPreamble(view)
+    countWords(view.state)
     // Scrolling does not go through the update listener.
     const onScroll = () => latest.current.onLayout()
     view.scrollDOM.addEventListener('scroll', onScroll, { passive: true })

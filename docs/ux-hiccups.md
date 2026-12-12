@@ -12,14 +12,6 @@ judgment (those go in `wrong-notes.md`) and not new features (those go in
   Expected: the row fits the score and "Point N of M", or drops the
   label before it clips it.
 
-- **Settings is a long, messy modal.** Five provider cards, the model, the
-  house guide (its help text squeezed into a narrow column beside the
-  button), and Research (folders, MCP servers, a long explanation) all
-  stack in one scrolling dialog, and the provider labels run past the
-  cards' edges. Expected: Settings fills the window and is organized into
-  sections (Model, House guide, Research), each with room for its
-  explanation. See also "Claude only" in `feature-requests.md`.
-
 - **Nothing warns before the Claude login ends.** `claude -p` prints its
   ten-day warning to stderr, which Stet drops on a run that succeeds. Once
   the login has ended, the pill reads "Sign in again" with the one step

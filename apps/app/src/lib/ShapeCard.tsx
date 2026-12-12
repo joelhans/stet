@@ -11,7 +11,7 @@ import { Dots } from './Wordmark.js'
 /** Starting points for a new Shape pass, in the app's words; the writer can type their own. */
 const FOCUS_STARTERS = [
   'Three structural concerns',
-  'Only claims that need checking',
+  'Where would a Hacker News commenter say “well, actually”?',
   'Does each section serve the reader I named?',
   'Where does the order lose the reader?',
 ]
