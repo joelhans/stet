@@ -712,3 +712,13 @@ app as it is. Fix bugs and hiccups; build features when Joel asks for them.
   which skips pre-releases and drafts, so an update reaches them only once
   its draft is published. Losing the updater key strands every installed
   copy on its version.
+- Versioning: a feature a writer would notice, or any change to saved
+  sessions or briefs (a migration such as saved Flow opening as Shape),
+  is a minor release (0.6.0 → 0.7.0); fixes and small polish are a patch
+  (0.7.0 → 0.7.1). Release when there is something worth restarting for,
+  not on every push: each release puts the Restart bar in front of every
+  installed copy and costs about an hour of CI credit. The Release
+  workflow tags main as it stands, so keep main releasable at every push:
+  land a feature whole, or hidden until it is done, so a patch never
+  ships half of one. 1.0 waits until the session format changes only
+  with migrations and the Shape/Line steps are settled.
