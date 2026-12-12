@@ -332,11 +332,20 @@ A writing tool where AI critiques and questions but never writes.
   bookmark-worthiness": `label` in `impressionSchema`, asked for only when
   there is a focus and kept on `ShapePass.label` from the first letter; the
   request itself until then; the score dots and "Point 2 of 4" are in the dock's row above); a row of
-  segments under it shows each point's state and goes to one on click. Its
-  chevron opens the menu of everything that is not the next step: Read the
-  letter, Skip this point for now, Mark done (or Reopen), the points, other
-  passes (picking one puts its letter on screen and the next read uses its
-  focus; nothing is read just for picking), New pass, and Start over….
+  segments under it shows each point's state and goes to one on click (the
+  points are not listed anywhere else). The header has two menus. The
+  title opens the pass picker, which only switches passes (picking one
+  puts its letter on screen and the next read uses its focus; nothing is
+  read just for picking): the passes with work left first; the passes a
+  talk planned together under "Planned in your talk" with Open the talk
+  (the plan face, which leads with the plan's reasons and folds the talk
+  above it), or one "Talk it through · N messages" row for a talk that
+  planned nothing yet; other finished passes, folded under "N finished"
+  once there are three; New pass…; and Earlier drafts, one row each that
+  unfolds to its passes, read only. The ⋯ in the corner holds what to do
+  now: Read the letter, Skip this point for now and Mark done (or Reopen)
+  while on a point, then Compare with Draft N, Start draft N…, and Start
+  over….
   "New pass" has three tabs. From Stet asks "What do you want from this
   pass?" with a few starter chips written by the app (`FOCUS_STARTERS`)
   and reads. From someone else takes a name and their feedback pasted

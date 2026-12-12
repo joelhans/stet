@@ -167,14 +167,17 @@ const PointMark = ({ done, here }: { done: boolean; here: boolean }) => (
 /**
  * Shape, in one card floating at the top of the right-hand strip: the
  * letter (the summary, what works, and what would raise it, in order), then
- * the same card on one point at a time. The header names the pass, with a
- * menu of everything that is not the next step (the letter, skip, mark done,
- * the points, other passes, New pass, Start over); segments under it show
+ * the same card on one point at a time. The header names the pass; its
+ * title opens the pass picker and its ⋯ the actions (the letter, skip,
+ * mark done, compare, start a draft, start over); segments under it show
  * each point's state and go to one on click. One button moves on: Start
  * with point 1, Pick up at point N, Next point.
  */
 export function ShapeCard(p: ShapeCardProps) {
-  const [menu, setMenu] = useState(false)
+  /** The pass picker (the title) or the actions (⋯), whichever is open. */
+  const [menu, setMenu] = useState<'passes' | 'more' | null>(null)
+  /** Rows of the pass picker the writer unfolded: finished passes, an earlier draft. */
+  const [unfolded, setUnfolded] = useState<string[]>([])
   /** What the writer is typing for a new pass; null while the question is closed. */
   const [newFocus, setNewFocus] = useState<string | null>(null)
   const [confirmingReset, setConfirmingReset] = useState(false)
@@ -198,10 +201,10 @@ export function ShapeCard(p: ShapeCardProps) {
   useEffect(() => {
     if (!menu) return
     const onPointer = (e: PointerEvent) => {
-      if (!head.current?.contains(e.target as Node)) setMenu(false)
+      if (!head.current?.contains(e.target as Node)) setMenu(null)
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenu(false)
+      if (e.key === 'Escape') setMenu(null)
     }
     document.addEventListener('pointerdown', onPointer)
     document.addEventListener('keydown', onKey)
@@ -348,7 +351,7 @@ export function ShapeCard(p: ShapeCardProps) {
     setNewFocus(null)
   }
   const pick = (run: () => void) => () => {
-    setMenu(false)
+    setMenu(null)
     run()
   }
   /** The next open point after this one, going round; none when every point is done. */
@@ -357,32 +360,187 @@ export function ShapeCard(p: ShapeCardProps) {
     return [...points.slice(i + 1), ...points.slice(0, Math.max(0, i))].find((x) => x.status === 'open')
   }
 
+  /** A pass with points, every one of them done. */
+  const worked = (x: ShapePass) => x.points.length > 0 && x.points.every((y) => y.status === 'done')
+  const toggleFold = (key: string) => setUnfolded((u) => (u.includes(key) ? u.filter((k) => k !== key) : [...u, key]))
+  /** A pass in the picker: its mark (or, under its talk, whether it is done), its name, and how far it has come. */
+  const passRow = (x: ShapePass, planned = false) => {
+    const here = x.id === pass.id
+    return (
+      <button
+        key={x.id}
+        className={`${menuItem} ${here ? 'bg-wash' : ''} ${planned ? 'pl-7' : ''}`}
+        role="menuitem"
+        aria-current={here || undefined}
+        onClick={pick(() => {
+          if (!here) p.onSelectPass(x.id)
+          else if (planningFace) p.onOpenLetter()
+        })}
+      >
+        {planned ? <PointMark done={worked(x)} here={here} /> : <PassMark pass={x} />}
+        <span className="min-w-0 flex-1 truncate">
+          Pass {p.passes.indexOf(x) + 1} · {passLabel(x)}
+        </span>
+        <span className="shrink-0 text-[11px] text-muted">
+          {x.points.filter((y) => y.status === 'done').length} of {x.points.length}
+        </span>
+      </button>
+    )
+  }
+  /** A row that opens what is folded under it, in place; the menu stays open. */
+  const foldRow = (key: string, text: string, note: string) => (
+    <button key={key} className={menuItem} role="menuitem" aria-expanded={unfolded.includes(key)} onClick={() => toggleFold(key)}>
+      <ChevronRight size={12} className={`shrink-0 text-muted transition-transform ${unfolded.includes(key) ? 'rotate-90' : ''}`} aria-hidden="true" />
+      <span className="min-w-0 flex-1 truncate">{text}</span>
+      {note && <span className="shrink-0 text-[11px] text-muted">{note}</span>}
+    </button>
+  )
+  /** Earlier drafts, newest first, one row each that unfolds to its passes, read only. */
+  const earlierRows = p.earlier.length > 0 && (
+    <>
+      <div className="my-1 h-px bg-line" />
+      <p className={`m-0 px-2.5 pt-1 ${label} text-[10px]`}>Earlier drafts</p>
+      {[...p.earlier].reverse().map((d) => {
+        const shown = d.passes.filter((x) => !x.unasked)
+        return (
+          <div key={d.n} className="grid gap-px">
+            {foldRow(`draft-${d.n}`, `Draft ${d.n}`, `${shown.length} ${shown.length === 1 ? 'pass' : 'passes'} · read only`)}
+            {unfolded.includes(`draft-${d.n}`) &&
+              shown.map((x, i) => (
+                <button key={x.id} className={`${menuItem} pl-7 text-muted`} role="menuitem" onClick={pick(() => setLooking({ draft: d, pass: x }))}>
+                  <PassMark pass={x} />
+                  <span className="min-w-0 flex-1 truncate">
+                    Pass {i + 1} · {passLabel(x)}
+                  </span>
+                </button>
+              ))}
+          </div>
+        )
+      })}
+    </>
+  )
+  /** Passes a talk planned stay together under it, in their order; the rest put the ones with work left first. */
+  const planned = p.passes.filter((x) => x.plan)
+  const unplanned = p.passes.filter((x) => !x.plan)
+  const doneElsewhere = unplanned.filter((x) => x.id !== pass.id && worked(x))
+  const passesMenu = (
+    <>
+      <p className={`m-0 px-2.5 pt-1 ${label} text-[10px]`}>{p.earlier.length ? `Draft ${p.draft} · working` : 'Passes'}</p>
+      {unplanned.filter((x) => !doneElsewhere.includes(x)).map((x) => passRow(x))}
+      {(planned.length > 0 || talkMsgs.length > 0) &&
+        (planned.length ? (
+          <>
+            <div className="flex items-center gap-2.5 px-2.5 pt-1.5 pb-0.5">
+              <MessageCircle size={13} className="shrink-0 text-muted" aria-hidden="true" />
+              <span className="min-w-0 flex-1 truncate">Planned in your talk</span>
+              <button className={`${link} shrink-0 text-[11.5px]`} onClick={pick(plan ? p.onPlanFace : p.onTalk)}>
+                Open the talk
+              </button>
+            </div>
+            {planned.map((x) => passRow(x, true))}
+          </>
+        ) : (
+          <button className={menuItem} role="menuitem" onClick={pick(p.onTalk)}>
+            <MessageCircle size={13} className="text-muted" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate">Talk it through</span>
+            <span className="shrink-0 text-[11px] text-muted">
+              {talkMsgs.length} {talkMsgs.length === 1 ? 'message' : 'messages'}
+            </span>
+          </button>
+        ))}
+      {doneElsewhere.length >= 3 ? (
+        <>
+          {foldRow('finished', `${doneElsewhere.length} finished`, '')}
+          {unfolded.includes('finished') && doneElsewhere.map((x) => passRow(x))}
+        </>
+      ) : (
+        doneElsewhere.map((x) => passRow(x))
+      )}
+      {!pass.unasked && (
+        <button className={menuItem} role="menuitem" onClick={pick(() => setNewFocus(''))}>
+          <Plus size={13} className="text-muted" aria-hidden="true" /> New pass…
+        </button>
+      )}
+      {earlierRows}
+    </>
+  )
+  /** What to do now: the point in hand, then the draft, then starting over. */
+  const moreMenu = (
+    <>
+      {onPoint && (
+        <>
+          <button className={menuItem} role="menuitem" onClick={pick(p.onOpenLetter)}>
+            <FileText size={13} className="text-muted" aria-hidden="true" /> Read the letter
+          </button>
+          {point.status === 'open' && nextOpen(point) && (
+            <button className={menuItem} role="menuitem" onClick={pick(() => p.onOpenPoint(nextOpen(point)!.id))}>
+              <SkipForward size={13} className="text-muted" aria-hidden="true" /> Skip this point for now
+            </button>
+          )}
+          <button className={menuItem} role="menuitem" onClick={pick(() => p.onPointStatus(point.id, point.status === 'open' ? 'done' : 'open'))}>
+            {point.status === 'open' ? <Check size={13} className="text-done" aria-hidden="true" /> : <RotateCcw size={13} className="text-muted" aria-hidden="true" />}
+            {point.status === 'open' ? 'Mark done' : 'Reopen'}
+          </button>
+          <div className="my-1 h-px bg-line" />
+        </>
+      )}
+      {rewriting && (
+        <button className={menuItem} role="menuitem" onClick={pick(() => setNewFocus(''))}>
+          <Plus size={13} className="text-muted" aria-hidden="true" /> Have Stet read Draft {p.draft} fresh…
+        </button>
+      )}
+      {p.compareWith !== null && p.ctx.canDiscuss && (
+        <button className={menuItem} role="menuitem" onClick={pick(p.onCompare)} disabled={p.comparing}>
+          <Columns2 size={13} className="text-muted" aria-hidden="true" /> Compare with Draft {p.compareWith}
+        </button>
+      )}
+      {!pass.unasked && (
+        <button className={menuItem} role="menuitem" onClick={pick(() => askDraft([pass.id]))}>
+          <Columns2 size={13} className="text-muted" aria-hidden="true" /> Start draft {p.draft + 1}…
+        </button>
+      )}
+      {/* While rewriting there is no pass to pick, so the earlier drafts are here. */}
+      {rewriting && earlierRows}
+      <div className="my-1 h-px bg-line" />
+      <button className={`${menuItem} text-muted`} role="menuitem" onClick={pick(() => setConfirmingReset(true))}>
+        <RotateCcw size={13} aria-hidden="true" /> Start over…
+      </button>
+    </>
+  )
+  const menuBox = 'stet-scroll absolute top-8 z-[1] grid max-h-[60vh] grid-cols-[minmax(0,1fr)] gap-px rounded-lg border border-line bg-bg p-1.5 text-[13px] shadow-lg'
+
   const header = (
     <div ref={head} className="relative">
       <div className="flex items-center gap-1.5 text-[12px] text-muted">
-        <button
-          className="-ml-1.5 inline-flex min-w-0 items-center gap-1.5 border-transparent bg-transparent px-1.5 py-0.5 text-muted hover:border-transparent hover:text-fg"
-          onClick={() => setMenu((m) => !m)}
-          aria-expanded={menu}
-          aria-haspopup="menu"
-          title={pass.focus || passLabel(pass)}
-        >
-          {rewriting ? (
-            <Ellipsis size={14} aria-label="More" />
-          ) : (
-            <>
-              <span className="truncate">
-                {planningFace === 'talk'
-                  ? 'Talking it through'
-                  : planningFace === 'plan'
-                    ? `The plan · ${plan!.passes.length} ${plan!.passes.length === 1 ? 'pass' : 'passes'}, ${planCount} ${planCount === 1 ? 'point' : 'points'}`
-                    : `Pass ${passIndex + 1} · ${passLabel(pass)}`}
-              </span>
-              <ChevronDown size={12} className="shrink-0" aria-hidden="true" />
-            </>
-          )}
-        </button>
+        {!rewriting && (
+          <button
+            className="-ml-1.5 inline-flex min-w-0 items-center gap-1.5 border-transparent bg-transparent px-1.5 py-0.5 text-muted hover:border-transparent hover:text-fg"
+            onClick={() => setMenu((m) => (m === 'passes' ? null : 'passes'))}
+            aria-expanded={menu === 'passes'}
+            aria-haspopup="menu"
+            title={pass.focus || passLabel(pass)}
+          >
+            <span className="truncate">
+              {planningFace === 'talk'
+                ? 'Talking it through'
+                : planningFace === 'plan'
+                  ? `The plan · ${plan!.passes.length} ${plan!.passes.length === 1 ? 'pass' : 'passes'}, ${planCount} ${planCount === 1 ? 'point' : 'points'}`
+                  : `Pass ${passIndex + 1} · ${passLabel(pass)}`}
+            </span>
+            <ChevronDown size={12} className="shrink-0" aria-hidden="true" />
+          </button>
+        )}
         <span className="flex-1" />
+        <button
+          className="shrink-0 border-transparent bg-transparent px-1 py-0.5 text-muted hover:border-transparent hover:text-fg"
+          onClick={() => setMenu((m) => (m === 'more' ? null : 'more'))}
+          aria-expanded={menu === 'more'}
+          aria-haspopup="menu"
+          aria-label="More"
+          title="More"
+        >
+          <Ellipsis size={14} aria-hidden="true" />
+        </button>
       </div>
       {points.length > 0 && !asking && !planningFace && (
         <div className="mt-2 flex gap-1">
@@ -401,101 +559,14 @@ export function ShapeCard(p: ShapeCardProps) {
           ))}
         </div>
       )}
-      {menu && (
-        <div className={`stet-scroll absolute top-8 -right-2 ${rewriting ? 'w-72' : '-left-2'} z-[1] grid grid-cols-[minmax(0,1fr)] max-h-[60vh] gap-px rounded-lg border border-line bg-bg p-1.5 text-[13px] shadow-lg`} role="menu">
-          {onPoint && (
-            <>
-              <button className={menuItem} role="menuitem" onClick={pick(p.onOpenLetter)}>
-                <FileText size={13} className="text-muted" aria-hidden="true" /> Read the letter
-              </button>
-              {point.status === 'open' && nextOpen(point) && (
-                <button className={menuItem} role="menuitem" onClick={pick(() => p.onOpenPoint(nextOpen(point)!.id))}>
-                  <SkipForward size={13} className="text-muted" aria-hidden="true" /> Skip this point for now
-                </button>
-              )}
-              <button className={menuItem} role="menuitem" onClick={pick(() => p.onPointStatus(point.id, point.status === 'open' ? 'done' : 'open'))}>
-                {point.status === 'open' ? <Check size={13} className="text-done" aria-hidden="true" /> : <RotateCcw size={13} className="text-muted" aria-hidden="true" />}
-                {point.status === 'open' ? 'Mark done' : 'Reopen'}
-              </button>
-              <div className="my-1 h-px bg-line" />
-              <p className={`m-0 px-2.5 pt-1 ${label} text-[10px]`}>Points</p>
-              {points.map((x) => (
-                <button key={x.id} className={`${menuItem} ${x.id === point.id ? 'bg-wash' : ''}`} role="menuitem" onClick={pick(() => p.onOpenPoint(x.id))}>
-                  <PointMark done={x.status === 'done'} here={x.id === point.id} />
-                  <span className="min-w-0 flex-1 truncate">{x.text}</span>
-                </button>
-              ))}
-              <div className="my-1 h-px bg-line" />
-            </>
-          )}
-          {plan && planningFace !== 'plan' && (
-            <button className={menuItem} role="menuitem" onClick={pick(p.onPlanFace)}>
-              <FileText size={13} className="text-muted" aria-hidden="true" /> The plan
-            </button>
-          )}
-          {planningFace !== 'talk' && !rewriting && (
-            <button className={menuItem} role="menuitem" onClick={pick(p.onTalk)}>
-              <MessageCircle size={13} className="text-muted" aria-hidden="true" /> {talkMsgs.length ? `Back to the talk · ${talkMsgs.length} ${talkMsgs.length === 1 ? 'message' : 'messages'}` : 'Talk it through'}
-            </button>
-          )}
-          {planningFace && (
-            <button className={menuItem} role="menuitem" onClick={pick(p.onOpenLetter)}>
-              <ChevronLeft size={13} className="text-muted" aria-hidden="true" /> Back to Pass {passIndex + 1} · {passLabel(pass)}
-            </button>
-          )}
-          {(plan || planningFace) && <div className="my-1 h-px bg-line" />}
-          {p.passes.length > 1 && <p className={`m-0 px-2.5 pt-1 ${label} text-[10px]`}>Other passes</p>}
-          {p.passes.map((x, i) =>
-            x.id === pass.id ? null : (
-              <button key={x.id} className={menuItem} role="menuitem" onClick={pick(() => p.onSelectPass(x.id))}>
-                <PassMark pass={x} />
-                <span className="min-w-0 flex-1 truncate">
-                  Pass {i + 1} · {passLabel(x)}
-                </span>
-                <span className="shrink-0 text-[11px] text-muted">
-                  {x.points.filter((y) => y.status === 'done').length} of {x.points.length}
-                </span>
-              </button>
-            ),
-          )}
-          {!pass.unasked && (
-            <button className={menuItem} role="menuitem" onClick={pick(() => setNewFocus(''))}>
-              <Plus size={13} className="text-muted" aria-hidden="true" /> New pass
-            </button>
-          )}
-          {rewriting && (
-            <button className={menuItem} role="menuitem" onClick={pick(() => setNewFocus(''))}>
-              <Plus size={13} className="text-muted" aria-hidden="true" /> Have Stet read Draft {p.draft} fresh…
-            </button>
-          )}
-          {p.compareWith !== null && p.ctx.canDiscuss && (
-            <button className={menuItem} role="menuitem" onClick={pick(p.onCompare)} disabled={p.comparing}>
-              <Columns2 size={13} className="text-muted" aria-hidden="true" /> Compare with Draft {p.compareWith}
-            </button>
-          )}
-          {!pass.unasked && (
-            <button className={menuItem} role="menuitem" onClick={pick(() => askDraft([pass.id]))}>
-              <Columns2 size={13} className="text-muted" aria-hidden="true" /> Start draft {p.draft + 1}…
-            </button>
-          )}
-          {p.earlier.map((d) => (
-            <div key={d.n} className="grid gap-px">
-              <div className="my-1 h-px bg-line" />
-              <p className={`m-0 px-2.5 pt-1 ${label} text-[10px]`}>Draft {d.n}’s passes</p>
-              {d.passes.filter((x) => !x.unasked).map((x, i) => (
-                <button key={x.id} className={`${menuItem} text-muted`} role="menuitem" onClick={pick(() => setLooking({ draft: d, pass: x }))}>
-                  <PassMark pass={x} />
-                  <span className="min-w-0 flex-1 truncate">
-                    Pass {i + 1} · {passLabel(x)}
-                  </span>
-                </button>
-              ))}
-            </div>
-          ))}
-          <div className="my-1 h-px bg-line" />
-          <button className={`${menuItem} text-muted`} role="menuitem" onClick={pick(() => setConfirmingReset(true))}>
-            <RotateCcw size={13} aria-hidden="true" /> Start over…
-          </button>
+      {menu === 'passes' && (
+        <div className={`${menuBox} -right-2 -left-2`} role="menu">
+          {passesMenu}
+        </div>
+      )}
+      {menu === 'more' && (
+        <div className={`${menuBox} -right-2 w-72`} role="menu">
+          {moreMenu}
         </div>
       )}
     </div>

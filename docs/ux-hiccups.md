@@ -6,14 +6,6 @@ judgment (those go in `wrong-notes.md`) and not new features (those go in
 
 <!-- Newest first. One paragraph each: what happened, what you expected. -->
 
-- **The Shape card's menu is too long to find anything in.** With seven
-  passes, Draft 1's passes, and the points of the pass at hand, the
-  chevron opens one long scrolling list where Skip, Mark done, the
-  points, every pass, and New pass all compete. Expected: a menu short
-  enough to read at a glance, with the pass at hand's points and actions
-  first and other passes and earlier drafts somewhere quieter. Fix before
-  launch.
-
 - **The dock cuts its own label.** On v0.5.2 at 1280 px, the dock's row
   truncates "Point 1 of 1" beside the score dots to "Po…", and "All done"
   to "All…".
