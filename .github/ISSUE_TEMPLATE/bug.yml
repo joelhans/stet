@@ -1,0 +1,44 @@
+name: Something's broken
+description: The app crashed, a read failed, or something didn't work the way it should.
+labels: ['bug']
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead. A screenshot helps.
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: The error, if there was one
+      description: For "Read failed", hover it and copy what it says.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Stet version
+      description: On macOS, Stet ▸ About Stet; elsewhere, the version you downloaded.
+      placeholder: 0.7.0
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Computer
+      options:
+        - macOS (Apple silicon)
+        - macOS (Intel)
+        - Windows
+        - Linux
+    validations:
+      required: true
+  - type: dropdown
+    id: cli
+    attributes:
+      label: Reading with
+      options:
+        - Claude Code
+        - Codex
+        - Neither yet

@@ -1,0 +1,15 @@
+name: An idea
+description: Something Stet could do for your writing.
+labels: ['idea']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One rule is fixed: Stet never writes in your draft. Ideas that would put the model's words on the page won't be built.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you wish it did
+      description: Start from the writing. What were you working on, and where did Stet get in the way or fall short?
+    validations:
+      required: true

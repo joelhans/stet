@@ -44,6 +44,10 @@ Needs Node 26, pnpm, and [Rust](https://rustup.rs).
 
 `AGENTS.md` describes how the app is put together.
 
+## Feedback
+
+Stet got a note wrong? [Tell us which one](https://github.com/joelhans/stet/issues/new?template=wrong-note.yml); those reports tune the reader. Bugs, ideas, and pull requests are in [CONTRIBUTING](CONTRIBUTING.md).
+
 ## License
 
 Stet is under the [MIT License](LICENSE).

@@ -1,0 +1,62 @@
+name: A wrong or useless note
+description: Stet raised a note, a point, or a reply that it shouldn't have.
+labels: ['wrong note']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks. These are the reports that make the reader better: each one goes into `docs/wrong-notes.md`, and prompt changes are checked against them.
+
+        **Your draft stays yours.** Paste only as much of it as you're comfortable making public. The note and the sentence it quoted are usually enough.
+  - type: textarea
+    id: note
+    attributes:
+      label: The note
+      description: What Stet said, pasted whole.
+    validations:
+      required: true
+  - type: textarea
+    id: quoted
+    attributes:
+      label: What it was about
+      description: The passage it quoted or marked, and anything nearby it missed.
+    validations:
+      required: false
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where it came from
+      options:
+        - A Line note
+        - A point in a Shape letter
+        - A reply while working a point or a note
+        - A comparison read between drafts
+        - Something else
+    validations:
+      required: true
+  - type: dropdown
+    id: why
+    attributes:
+      label: Why it was wrong
+      options:
+        - 'Wrong: the claim is false (the piece does explain it, the sentence is not long)'
+        - "Component: the content lives in a component the reader can't see"
+        - 'Covered: the point is made elsewhere in the piece'
+        - 'Duplicate: raised twice, or at the wrong step'
+        - 'Nitpick: true, but not worth stopping for'
+        - "Taste: a style call you don't share"
+        - 'Brief: it ignores or contradicts what the piece is for'
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: A sentence on why, if the bucket doesn't say it.
+  - type: input
+    id: version
+    attributes:
+      label: Stet version and model
+      description: On macOS, Stet ▸ About Stet; elsewhere, the version you downloaded. And whether you read with Claude Code or Codex.
+      placeholder: 0.7.0, Claude Code
