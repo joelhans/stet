@@ -40,7 +40,7 @@ export const impressionSchema: JsonSchema = {
       works: { type: 'array', items: { type: 'string' }, description: 'What already works and should survive revision. Short specifics; may be empty.' },
       readingFor: {
         type: 'string',
-        description: 'Who you read the piece as being for and what they leave with, under twenty words, from the brief where the writer answered and the draft otherwise. Never wording for the draft.',
+        description: 'Who you read the piece as being for and what they leave with, under twenty words, from the brief where the writer answered and the draft otherwise. Describes the reader and what the piece sets out to give them, never how well it does. Never wording for the draft.',
       },
       unclear: {
         type: 'array',

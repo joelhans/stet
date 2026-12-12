@@ -94,7 +94,7 @@ export function pointContext(doc: string, brief: Brief | null, point: PointSubje
     ? `\n\n## What Draft ${point.was.draft} had\n${point.was.quotes.map((q) => `"${q}"`).join('\n')}\nThe writer's earlier draft, beside them as they rewrite. Help them carry over what worked there in their new telling; never hand its words back as the fix.`
     : ''
   const about = point.brief
-    ? `\n\n## About the brief\nThis point is your question about ${BRIEF_PART[point.brief]}, which the draft leaves open. The writer settles it by answering you, or by making the draft say it. When a reply of theirs answers it, set done true and say in a sentence how that changes what you read for: their words become that part of the brief, so never restate them as yours. Never suggest an answer, and leave choices empty. When they would rather leave it open, accept that.`
+    ? `\n\n## About the brief\nThis point is your question about ${BRIEF_PART[point.brief]}, which the draft leaves open. The writer settles it by answering you, or by making the draft say it. When a reply of theirs answers it, set done true and say in one sentence how that changes what you read for, then stop: no next step, no other passage, no question. Their words become that part of the brief, so never restate them as yours. Never suggest an answer, and leave choices empty. When they would rather leave it open, accept that.`
     : ''
   return `${contextText({ doc, brief, note: null, point: point.text })}${reviewer}${was}${about}\n\n## Where it bears\n${places}\n\n## This turn\n${WHY[why]}`
 }
