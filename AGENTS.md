@@ -135,7 +135,8 @@ A writing tool where AI critiques and questions but never writes.
   oklch) that marks everywhere the critic has been: pins, the pill, the dotted
   underline on quoted text, counts, the wordmark's dots. A second color,
   mint (`--color-done`, `done-soft`), marks only what is done: a closed
-  note's check. Use the token
+  note's check, and a finished update (the bar saying a new Stet is
+  ready or that this one is newest, and its Restart). Use the token
   utilities (`bg-wash`, `text-accent-deep`, `text-warn`, `text-caution`…),
   never raw hex in components or CodeMirror themes (the draft's markup
   colors are tokens too: `faint`, `attr`, `string`, `function`). There is a
@@ -263,7 +264,7 @@ A writing tool where AI critiques and questions but never writes.
   a few seconds after launch and twice a day it quietly looks for a newer
   release (`latest.json` on GitHub's latest release, signed with the
   updater key whose public half is in `tauri.conf.json`) and downloads it;
-  a bar over the draft then says "Stet 0.7.0 is ready" with What's new
+  a bar over the draft then says "Stet 0.7.0 is ready" with What's new?
   (the release's page on GitHub, in the browser), Restart and
   Later. Restart asks about unsaved edits like Quit, writes the session,
   installs, and relaunches (`installUpdate` in App). A quiet check that

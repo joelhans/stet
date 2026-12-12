@@ -2091,7 +2091,8 @@ export function App() {
               )}
               {updateBar !== null && (
                 <div
-                  className="flex items-center gap-2.5 border-b border-line bg-accent-soft px-3.5 py-1.5 text-[13px]"
+                  // An update that is ready, or none needed, is good news, so it is mint; checking and a failure keep the plain bar.
+                  className={`flex items-center gap-2.5 border-b border-line px-3.5 py-1.5 text-[13px] ${updateBar.kind === 'ready' || updateBar.kind === 'latest' ? 'bg-done-soft' : 'bg-accent-soft'}`}
                   role="status"
                 >
                   <span className="min-w-0 flex-1 truncate" title={updateBar.kind === 'failed' ? updateBar.error : undefined}>
@@ -2100,10 +2101,10 @@ export function App() {
                       <>
                         Stet {updateBar.update.version} is ready.{' '}
                         <button
-                          className="border-0 bg-transparent p-0 text-accent-deep underline underline-offset-2 hover:border-0 hover:text-fg"
+                          className="border-0 bg-transparent p-0 text-done underline underline-offset-2 hover:border-0 hover:text-fg"
                           onClick={() => void platform.openURL(`https://github.com/joelhans/stet/releases/tag/v${updateBar.update.version}`)}
                         >
-                          What's new
+                          What's new?
                         </button>
                       </>
                     )}
@@ -2112,7 +2113,7 @@ export function App() {
                   </span>
                   {updateBar.kind === 'ready' && (
                     <button
-                      className="border-accent bg-accent text-white hover:opacity-90"
+                      className="border-done bg-done text-white hover:border-done hover:opacity-90"
                       onClick={() => void installUpdate(updateBar.update)}
                       title="Asks about unsaved edits first"
                     >
