@@ -32,6 +32,8 @@
 .witness-eye:nth-child(4) { --pose: translateY(-3%) rotate(13deg) scale(1.04); }
 
 .witness-signature .witness-eye { width: 13px; }
+.mn-pin .witness-eye { width: 28px; stroke-linecap: round; }
+.mn-pin:is(:hover, :focus-visible, .mn-pin-selected) .witness-eye { transform: rotate(-9deg) scale(1.16); }
 .witness-lid, .witness-iris, .witness-awake { transform-origin: 32px 24px; }
 .witness-iris { transform: scale(var(--pupil, 1)); }
 .witness-gaze { transform: translate(-4px, 1px); }
@@ -42,6 +44,8 @@
 
 /* No ticking clock at rest. A click restarts the wink even during a read. */
 @media (prefers-reduced-motion: no-preference) {
+  .mn-pin .witness-eye { transition: transform 180ms ease-out; }
+  .mn-pin-selected .witness-eye { animation: witness-wink 260ms ease-in-out; }
   .witness[data-state='awake'] .witness-lid {
     animation: witness-wink 320ms ease-in-out var(--lag);
   }

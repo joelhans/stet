@@ -1,7 +1,7 @@
 import { Decoration, EditorView, GutterMarker, gutter, type DecorationSet } from '@codemirror/view'
 import { RangeSet, StateEffect, StateField, type Extension, type Transaction } from '@codemirror/state'
 import { atDepth, findQuote, type Depth, type Note } from '@stet/core'
-import { Check, Eye, createElement } from 'lucide'
+import { Check, createElement } from 'lucide'
 
 /** Replace the note set (after a critic run). Anchors are relative to the doc at dispatch time. */
 export const setNotes = StateEffect.define<Note[]>()
@@ -71,7 +71,19 @@ class PinMarker extends GutterMarker {
     el.dataset.noteIds = this.notes.map((n) => n.id).join(' ')
     el.title = this.notes.length === 1 ? `${settled ? 'done' : lead.kind}: ${lead.body}` : `${this.notes.length} notes`
     el.setAttribute('aria-label', el.title)
-    el.append(createElement(settled ? Check : Eye, { width: 17, height: 17, 'stroke-width': 2, 'aria-hidden': 'true' }))
+    if (settled) {
+      el.append(createElement(Check, { width: 20, height: 20, 'stroke-width': 2, 'aria-hidden': 'true' }))
+    } else {
+      // Borrow the drawing from the Line quartet. A note keeps its reader as the text moves.
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+      svg.setAttribute('viewBox', '0 0 64 48')
+      svg.setAttribute('aria-hidden', 'true')
+      svg.classList.add('witness-eye')
+      const eye = document.createElementNS('http://www.w3.org/2000/svg', 'use')
+      eye.setAttribute('href', `#line-eye-${lead.id.charCodeAt(0) % 4}`)
+      svg.append(eye)
+      el.append(svg)
+    }
     if (this.notes.length > 1) {
       const count = document.createElement('span')
       count.className = 'mn-pin-count'
@@ -208,7 +220,7 @@ const pinGutter = gutter({
 
 const theme = EditorView.baseTheme({
   '.cm-gutters': { background: 'transparent', border: 'none' },
-  '.mn-pins': { minWidth: '28px' },
+  '.mn-pins': { minWidth: '42px' },
   '.mn-pins .cm-gutterElement': { padding: '2px 4px 0 6px' },
   '.mn-pin': {
     display: 'inline-flex',
@@ -220,7 +232,7 @@ const theme = EditorView.baseTheme({
     borderRadius: '4px',
     background: 'transparent',
     cursor: 'pointer',
-    opacity: '0.75',
+    opacity: '0.9',
     color: 'var(--color-accent)',
     fontFamily: 'var(--font-sans)',
   },

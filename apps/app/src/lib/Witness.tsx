@@ -44,7 +44,7 @@ function Iris({ look }: { look: Look }) {
 }
 
 /** Also used at signature size under the wordmark. */
-export function Eye({ look = 'Inky', reader }: { look?: Look; reader?: Quartet[number] }) {
+export function Eye({ look = 'Inky', reader, pinId }: { look?: Look; reader?: Quartet[number]; pinId?: string }) {
   const id = useId()
   const p = reader && personalities[reader.name]
   const d = look === 'Dots only' ? null : outline[look]
@@ -54,7 +54,7 @@ export function Eye({ look = 'Inky', reader }: { look?: Look; reader?: Quartet[n
   } as CSSProperties
   return (
     <svg className="witness-eye" style={style} aria-hidden="true" viewBox="0 0 64 48" strokeLinecap="round">
-      <g className="witness-lid">
+      <g className="witness-lid" id={pinId}>
         {d ? (
           <>
             <defs><clipPath id={id}><path d={d} /></clipPath></defs>
@@ -85,11 +85,12 @@ export function Eye({ look = 'Inky', reader }: { look?: Look; reader?: Quartet[n
   )
 }
 
-export function Witness({ quartet, busy, asleep, comparing }: {
+export function Witness({ quartet, busy, asleep, comparing, line }: {
   quartet: Quartet
   busy?: boolean
   asleep?: boolean
   comparing?: boolean
+  line?: boolean
 }) {
   const [wink, setWink] = useState(0)
   return (
@@ -97,7 +98,7 @@ export function Witness({ quartet, busy, asleep, comparing }: {
       data-state={busy ? 'reading' : asleep ? 'asleep' : 'awake'} data-comparing={comparing}
       onMouseDown={e => e.preventDefault()} onClick={() => setWink(n => n + 1)}>
       {quartet.map((reader, i) => (
-        <Eye key={`${i}-${reader.name}-${wink}`} reader={reader} look={reader.look} />
+        <Eye key={`${i}-${reader.name}-${wink}`} reader={reader} look={reader.look} pinId={line ? `line-eye-${i}` : undefined} />
       ))}
     </button>
   )

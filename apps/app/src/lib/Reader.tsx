@@ -34,9 +34,9 @@ export function LineReader(p: ReadingProps & { notes: Note[]; marginOpen: boolea
   const ready = p.lineRead && !p.reading && !p.error && p.notes.every(isClosed)
   return (
     <div className="flex items-center gap-1 text-xs font-semibold text-muted">
-      <div className="w-[min(12vw,130px)]"><Witness quartet={p.quartet} busy={p.busy} asleep={ready} /></div>
+      <div className="w-[min(12vw,130px)]"><Witness line quartet={p.quartet} busy={p.busy} asleep={ready} /></div>
       <button className="quiet-action" aria-pressed={p.marginOpen} title="Show or hide all notes (⌘⇧M)" onClick={p.onToggleMargin}>
-        {p.marginOpen ? 'Hide notes' : ready ? 'Ready to publish' : `${open} ${open === 1 ? 'note' : 'notes'}`}
+        {p.marginOpen ? 'Hide notes' : ready ? 'Ready to publish' : open ? `Show ${open} ${open === 1 ? 'note' : 'notes'}` : '0 notes'}
       </button>
       <Reread {...p} />
     </div>

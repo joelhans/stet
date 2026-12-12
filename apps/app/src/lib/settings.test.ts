@@ -14,7 +14,7 @@ describe('settings', () => {
 
   it('keeps the first quartet across startup effects and launches without an explicit save', async () => {
     const [first, concurrent] = await Promise.all([loadSettings(), loadSettings()])
-    expect(first).toMatchObject({ theme: 'light', palette: 'periwinkle', liveMarkdown: true, draftFont: { face: 'manrope', size: 18 } })
+    expect(first).toMatchObject({ theme: 'light', palette: 'spearmint', liveMarkdown: true, draftFont: { face: 'manrope', size: 18 } })
     expect(first.quartet).toHaveLength(4)
     expect(concurrent.quartet).toEqual(first.quartet)
     expect((await loadSettings()).quartet).toEqual(first.quartet)
@@ -32,14 +32,14 @@ describe('settings', () => {
   it('round-trips source mode, the palette and a customized quartet', async () => {
     const settings = await loadSettings()
     const quartet = settings.quartet.map((reader) => ({ ...reader, locked: true }))
-    await saveSettings({ ...settings, liveMarkdown: false, palette: 'butter', quartet })
-    expect(await loadSettings()).toMatchObject({ liveMarkdown: false, palette: 'butter', quartet })
+    await saveSettings({ ...settings, liveMarkdown: false, palette: 'periwinkle', quartet })
+    expect(await loadSettings()).toMatchObject({ liveMarkdown: false, palette: 'periwinkle', quartet })
   })
 
   it('repairs a malformed quartet once and rejects unknown appearance choices', async () => {
     raw = JSON.stringify({ quartet: [], liveMarkdown: 'false', palette: 'unknown', theme: 'dark' })
     const settings = await loadSettings()
-    expect(settings).toMatchObject({ theme: 'dark', liveMarkdown: true, palette: 'periwinkle' })
+    expect(settings).toMatchObject({ theme: 'dark', liveMarkdown: true, palette: 'spearmint' })
     expect(settings.quartet).toHaveLength(4)
     expect(await loadSettings()).toEqual(settings)
     expect(platform.store.set).toHaveBeenCalledTimes(1)

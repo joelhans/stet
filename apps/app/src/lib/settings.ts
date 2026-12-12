@@ -109,7 +109,7 @@ async function readSettings(): Promise<Settings> {
   const settings: Settings = {
     provider, model, guide, research,
     theme: THEMES.includes(saved.theme!) ? saved.theme! : 'light',
-    palette: PALETTES.includes(saved.palette!) ? saved.palette! : 'periwinkle',
+    palette: PALETTES.includes(saved.palette!) ? saved.palette! : 'spearmint',
     draftFont: readFont(saved.draftFont),
     liveMarkdown: typeof saved.liveMarkdown === 'boolean' ? saved.liveMarkdown : true,
     quartet: readQuartet(saved.quartet),
