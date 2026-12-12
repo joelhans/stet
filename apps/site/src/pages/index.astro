@@ -1,6 +1,6 @@
 ---
 // Scaffold copy, drawn from what the app does today and PR #11 (drafts).
-// The structure: hero (a Shape point worked), the three steps with Shape
+// The structure: hero (a Shape point worked), the two steps with Shape
 // the big one, someone else's review, drafts, the promise, shortcuts,
 // download.
 import Base from '../layouts/Base.astro'
@@ -55,19 +55,12 @@ const label = 'text-sm font-semibold text-accent-deep'
     <section id="how" class="mx-auto max-w-6xl px-6 py-24">
       <h2 class="text-4xl md:text-6xl">Edited the way an editor works.</h2>
       <p class="mt-6 max-w-2xl text-lg text-muted">
-        Three steps, in order: what the piece is for, then the big picture, then the sentences. Stet reads only when you ask it to.
+        Two steps, in order: the big picture, then the sentences. Stet reads only when you ask it to.
       </p>
 
       <div class="mt-16 grid items-start gap-12 lg:grid-cols-[1fr_22rem]">
         <div>
-          <span class={label}>1 · Brief</span>
-          <h3 class="mt-3 text-2xl">Say what the piece is for.</h3>
-          <p class="mt-3 max-w-xl text-muted">
-            Why it exists, who it's for, what they'll do when they finish. Stet asks about the brief before it reads a word of the
-            draft, and judges everything after against it.
-          </p>
-
-          <span class={`mt-14 block ${label}`}>2 · Shape</span>
+          <span class={label}>1 · Shape</span>
           <h3 class="mt-3 text-2xl">A letter, then one point at a time.</h3>
           <p class="mt-3 max-w-xl text-muted">
             Stet reads the whole piece and writes back: a score out of five, what works, and up to four points in the order to work
@@ -75,11 +68,15 @@ const label = 'text-sm font-semibold text-accent-deep'
             passage works, it marks the point done and scores the draft again.
           </p>
           <p class="mt-3 max-w-xl text-muted">
+            No brief to fill in first. The letter says whom Stet read the piece for. Where the draft leaves that unclear, it asks
+            before anything else, and your answer becomes the brief it reads against.
+          </p>
+          <p class="mt-3 max-w-xl text-muted">
             Once every point is done, Stet says what still keeps the score where it is, and you can work on that next.
           </p>
           <p class="mt-3 max-w-xl text-muted">Ask for a pass with a focus of your own, like honesty or pace, and it reads for that.</p>
 
-          <span class={`mt-14 block ${label}`}>3 · Line</span>
+          <span class={`mt-14 block ${label}`}>2 · Line</span>
           <h3 class="mt-3 text-2xl">Then the sentences.</h3>
           <p class="mt-3 max-w-xl text-muted">
             Notes on clarity and copy arrive as pins beside the lines they're about. Edit the line and Stet follows up on that note.

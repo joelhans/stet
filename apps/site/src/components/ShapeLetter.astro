@@ -1,6 +1,6 @@
 ---
 // A drawing of a finished Shape pass as the dock shows it: the score, the
-// summary, what works, every point done, and what still keeps the score
+// summary, whom it read for, what works, every point done, and what still keeps the score
 // where it is. Placeholder copy.
 import DockRow from './DockRow.astro'
 
@@ -15,6 +15,7 @@ const label = 'text-[11px] font-semibold tracking-wide text-muted uppercase'
     <p class="text-[12px] text-muted">Pass 1 · Editorial read</p>
     <div class="mt-2 flex gap-1">{points.map(() => <span class="h-[3px] flex-1 rounded-full bg-done" />)}</div>
     <p class="mt-3 text-[14px] leading-[1.5]">The pager now leads, and the numbers back it up. One outage still goes untold.</p>
+    <p class="mt-2 text-[12px] leading-[1.5] text-muted">Reading for: finance leads who sign off on on-call, leaving with a reason to fund it.</p>
     <p class={`mt-4 mb-1.5 ${label}`}>What works</p>
     <ul class="list-disc space-y-1 pl-4 leading-[1.5]">
       <li>The pager paragraph: a reader feels the waiting.</li>
