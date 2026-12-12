@@ -64,4 +64,21 @@ describe('talkTurn', () => {
     // A lookup that cannot run is not promised.
     expect((await reply({ lookup: 'How many meetings were cut?' }, false)).suggestLookup).toBeUndefined()
   })
+
+  it("takes pasted feedback from where the person's words start, and only words the writer sent", async () => {
+    const pasted: DiscussionMessage[] = [{ role: 'writer', text: 'Wendy gave me this. I disagree with her last point.\n\nLove the premise. 1. The history slows the opening.' }]
+    const turn = (o: Record<string, unknown>) =>
+      talkTurn({ generateJson: async () => ({ reply: 'Wendy asked for one thing. One at a time?', ready: true, lookup: '', read: false, ...o }) }, { transcript: pasted, doc: DOC, brief: null })
+    const split = await turn({ feedbackFrom: 'Wendy', feedbackStart: 'Love the premise.' })
+    expect(split.feedback).toEqual({ name: 'Wendy', text: 'Love the premise. 1. The history slows the opening.' })
+    expect(split.ready).toBeUndefined()
+    // A start the writer never sent keeps their whole message rather than words the model made up.
+    expect((await turn({ feedbackFrom: 'Wendy', feedbackStart: 'Loved the premise' })).feedback!.text).toBe(pasted[0]!.text)
+  })
+
+  it('starts a read only for a message that asks for one', async () => {
+    const asked: DiscussionMessage[] = [{ role: 'writer', text: 'Three structural concerns' }]
+    const msg = await talkTurn({ generateJson: async () => ({ reply: 'Reading for structure.', ready: false, lookup: '', read: true, feedbackFrom: '', feedbackStart: '' }) }, { transcript: asked, doc: DOC, brief: null })
+    expect(msg).toEqual({ role: 'reader', text: 'Reading for structure.', read: true })
+  })
 })

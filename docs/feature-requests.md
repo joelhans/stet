@@ -51,8 +51,9 @@ becomes a plan in `docs/` when Joel picks it.
   the writer has the last word on voice and tone. Judge it by use; log
   what still grates in `wrong-notes.md` under taste.
 
-- **Talk it through** (Dec 9, 2026; see `plan-talk-it-through.md`): a third
-  tab in New pass (also in the pass menu) for talking the draft over
+- **Talk it through** (Dec 9, 2026; see `plan-talk-it-through.md`; since
+  Dec 12 not a tab but whatever the one box gets that is not a read or
+  feedback, `plan-one-box.md`), in New pass (also in the pass menu) for talking the draft over
   before any pass: paste call notes, think out loud, get options with
   their costs. When it settles, Stet plans up to three passes of fixed
   points, the writer changes the plan by replying, and the card coaches

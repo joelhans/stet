@@ -84,8 +84,8 @@ export interface ShapeCardProps {
   onSelectPass: (id: string) => void
   /** Start a pass for what the writer asks now (empty for the editorial read) and read for it. */
   onNewPass: (focus: string) => void
-  /** Start a pass from what another person said: Stet splits it into points. Rejects with what went wrong. */
-  onNewReview: (name: string, feedback: string) => Promise<void>
+  /** Start a pass from what another person said: Stet splits it into points. */
+  onNewReview: (name: string, feedback: string) => void
   /** Forget every point, score, and conversation about this file and ask what the first pass should read for. */
   onStartOver: () => void
   /** The working draft's number, and the drafts set aside before it, whose passes the menu shows as they were. */
@@ -163,7 +163,7 @@ const BRIEF_TAG: Record<BriefField, string> = { purpose: 'Purpose', audience: 'A
 /** A question about what the piece is for, tagged with the part of the brief it asks about. */
 const BriefTag = ({ field }: { field: BriefField }) => (
   <span className="mr-1.5 inline-block rounded-full bg-accent-soft px-1.5 align-[1px] text-[11px] leading-[16px] font-normal whitespace-nowrap text-accent-deep">
-    Brief · {BRIEF_TAG[field]}
+    {BRIEF_TAG[field]}
   </span>
 )
 
@@ -191,8 +191,7 @@ export function ShapeCard(p: ShapeCardProps) {
   const [menu, setMenu] = useState<'passes' | 'more' | null>(null)
   /** Rows of the pass picker the writer unfolded: finished passes, an earlier draft. */
   const [unfolded, setUnfolded] = useState<string[]>([])
-  /** What the writer is typing for a new pass; null while the question is closed. */
-  const [newFocus, setNewFocus] = useState<string | null>(null)
+  const [newPassOpen, setNewPassOpen] = useState(false)
   const [confirmingReset, setConfirmingReset] = useState(false)
   /** The passes a new draft would answer, while the writer is starting one; null otherwise. */
   const [answering, setAnswering] = useState<string[] | null>(null)
@@ -275,7 +274,7 @@ export function ShapeCard(p: ShapeCardProps) {
     </button>
   )
   /** A new draft not yet read: the card shows what it answers while the writer rewrites, not the first-pass question. */
-  const rewriting = newFocus === null && !!pass.unasked && p.earlier.length > 0 && p.passes.length === 1
+  const rewriting = !newPassOpen && !!pass.unasked && p.earlier.length > 0 && p.passes.length === 1
   /** Once the draft has moved on, Stet offers the comparison once, as the conversation's last word. */
   const offer = rewriting && p.compareWith !== null && p.ctx.canDiscuss && (p.moved || p.comparing || !!p.compareError) && (!later || p.comparing || !!p.compareError) && (
     <li className="max-w-[92%] justify-self-start rounded-lg bg-bubble px-2.5 py-1.5 leading-[1.45]">
@@ -326,40 +325,21 @@ export function ShapeCard(p: ShapeCardProps) {
       )}
     </div>
   )
-  const faceKey = [looking?.pass.id ?? '', answering ? 'draft' : '', rewriting ? 'rewriting' : '', newFocus !== null || !!pass.unasked ? 'ask' : '', pass.id, onPoint ? pointId : 'letter', confirmingReset].join('|')
+  const faceKey = [looking?.pass.id ?? '', answering ? 'draft' : '', rewriting ? 'rewriting' : '', newPassOpen || pass.unasked ? 'ask' : '', pass.id, onPoint ? pointId : 'letter', confirmingReset].join('|')
   useEffect(() => {
     if (body.current) body.current.scrollTop = 0
   }, [faceKey])
   /** The question is showing: a new pass, or the first pass, which waits to be asked once there is something to read against. */
-  const asking = !rewriting && (newFocus !== null || !!pass.unasked)
-  /** New pass reads for a focus (From Stet) or splits what someone else said (From someone else). */
-  const [from, setFrom] = useState<'stet' | 'person'>('stet')
-  const [who, setWho] = useState('')
-  const [said, setSaid] = useState('')
-  const [splitting, setSplitting] = useState(false)
+  const asking = !rewriting && (newPassOpen || !!pass.unasked)
+  /** What the writer types in the one box: sent to Stet, which reads for it, offers to go through feedback, or talks. */
+  const [ask, setAsk] = useState('')
   /** A rewrite plan the writer is starting the next draft with, while they pick where it starts from. */
   const [planDraft, setPlanDraft] = useState<Plan | null>(null)
   const [planReply, setPlanReply] = useState('')
-  const [splitError, setSplitError] = useState<string | null>(null)
-  const startReview = async () => {
-    if (!who.trim() || !said.trim() || splitting) return
-    setSplitting(true)
-    setSplitError(null)
-    try {
-      await p.onNewReview(who.trim(), said.trim())
-      setNewFocus(null)
-      setWho('')
-      setSaid('')
-      setFrom('stet')
-    } catch (e) {
-      setSplitError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setSplitting(false)
-    }
-  }
-  const startPass = () => {
-    p.onNewPass(newFocus ?? '')
-    setNewFocus(null)
+  const startPass = (focus = '') => {
+    p.onNewPass(focus)
+    setNewPassOpen(false)
+    setAsk('')
   }
   const pick = (run: () => void) => () => {
     setMenu(null)
@@ -367,7 +347,11 @@ export function ShapeCard(p: ShapeCardProps) {
   }
   const openPassQuestion = pick(() => {
     p.onOpenLetter()
-    setNewFocus(newFocus ?? '')
+    setNewPassOpen(true)
+  })
+  const resumeConversation = pick(() => {
+    setNewPassOpen(false)
+    p.onTalk()
   })
   /** The next open point after this one, going round; none when every point is done. */
   const nextOpen = (from: Point | undefined) => {
@@ -388,17 +372,18 @@ export function ShapeCard(p: ShapeCardProps) {
         role="menuitem"
         aria-current={here || undefined}
         onClick={pick(() => {
+          setNewPassOpen(false)
           if (!here) p.onSelectPass(x.id)
           else if (planningFace) p.onOpenLetter()
         })}
       >
         {planned ? <PointMark done={worked(x)} here={here} /> : <PassMark pass={x} />}
         <span className="min-w-0 flex-1 truncate">
-          Pass {p.passes.indexOf(x) + 1} · {passLabel(x)}
+          {x.unasked ? 'Ask Stet' : `Pass ${p.passes.indexOf(x) + 1} · ${passLabel(x)}`}
         </span>
-        <span className="shrink-0 text-[11px] text-muted">
+        {!x.unasked && <span className="shrink-0 text-[11px] text-muted">
           {x.points.filter((y) => y.status === 'done').length} of {x.points.length}
-        </span>
+        </span>}
       </button>
     )
   }
@@ -447,17 +432,17 @@ export function ShapeCard(p: ShapeCardProps) {
           <>
             <div className="flex items-center gap-2.5 px-2.5 pt-1.5 pb-0.5">
               <MessageCircle size={13} className="shrink-0 text-muted" aria-hidden="true" />
-              <span className="min-w-0 flex-1 truncate">Planned in your talk</span>
-              <button className={`${link} shrink-0 text-[11.5px]`} onClick={pick(plan ? p.onPlanFace : p.onTalk)}>
-                Open the talk
+              <span className="min-w-0 flex-1 truncate">Planned in your conversation</span>
+              <button className={`${link} shrink-0 text-[11.5px]`} onClick={plan ? pick(p.onPlanFace) : resumeConversation}>
+                Open the conversation
               </button>
             </div>
             {planned.map((x) => passRow(x, true))}
           </>
         ) : (
-          <button className={menuItem} role="menuitem" onClick={pick(p.onTalk)}>
+          <button className={menuItem} role="menuitem" onClick={resumeConversation}>
             <MessageCircle size={13} className="text-muted" aria-hidden="true" />
-            <span className="min-w-0 flex-1 truncate">Talk it through</span>
+            <span className="min-w-0 flex-1 truncate">Conversation with Stet</span>
             <span className="shrink-0 text-[11px] text-muted">
               {talkMsgs.length} {talkMsgs.length === 1 ? 'message' : 'messages'}
             </span>
@@ -531,7 +516,7 @@ export function ShapeCard(p: ShapeCardProps) {
   const header = (
     <div ref={head} className="relative">
       <div className="flex items-center gap-1.5 text-[12px] text-muted">
-        {!rewriting && (
+        {(!rewriting || planningFace) && (
           <button
             className="-ml-1.5 inline-flex min-w-0 items-center gap-1.5 border-transparent bg-transparent px-1.5 py-0.5 text-muted hover:border-transparent hover:text-fg"
             onClick={() => setMenu((m) => (m === 'passes' ? null : 'passes'))}
@@ -541,10 +526,10 @@ export function ShapeCard(p: ShapeCardProps) {
           >
             <span className="truncate">
               {planningFace === 'talk'
-                ? 'Talking it through'
+                ? 'Talking with Stet'
                 : planningFace === 'plan'
                   ? `The plan · ${plan!.passes.length} ${plan!.passes.length === 1 ? 'pass' : 'passes'}, ${planCount} ${planCount === 1 ? 'point' : 'points'}`
-                  : `Pass ${passIndex + 1} · ${passLabel(pass)}`}
+                  : pass.unasked ? 'Ask Stet' : `Pass ${passIndex + 1} · ${passLabel(pass)}`}
             </span>
             <ChevronDown size={12} className="shrink-0" aria-hidden="true" />
           </button>
@@ -676,83 +661,46 @@ export function ShapeCard(p: ShapeCardProps) {
 
   const cancel = (!pass.unasked || p.earlier.length > 0) && (
     // The first pass has nothing to go back to: until it is asked, the reader has not read.
-    <button className={quiet} onClick={() => setNewFocus(null)}>
+    <button className={quiet} onClick={() => setNewPassOpen(false)}>
       Cancel
     </button>
   )
-  const tab = (which: 'stet' | 'person', text: string) => (
-    <button
-      role="tab"
-      aria-selected={from === which}
-      className={`border-0 bg-transparent px-0 py-1 text-[13px] font-semibold hover:text-accent ${from === which ? 'text-accent-deep underline decoration-2 underline-offset-4' : 'text-muted'}`}
-      onClick={() => setFrom(which)}
-    >
-      {text}
-    </button>
-  )
+  /** The shortcuts read directly. Only a written request needs a conversation turn. */
+  const sendAsk = () => {
+    p.onTalkSend(ask, 'talk')
+    setAsk('')
+    resumeConversation()
+  }
   const question = (
     <div className="mt-3 grid gap-3">
-      <span className="inline-flex gap-4" role="tablist" aria-label="Where this pass comes from">
-        {tab('stet', 'From Stet')}
-        {tab('person', 'From someone else')}
-      </span>
-      {from === 'stet' ? (
+      {compareOffer}
+      <h2 className="reader-question">What’s on your mind?</h2>
+      <Composer
+        value={ask}
+        onChange={setAsk}
+        placeholder="Ask for a read, paste feedback, or think out loud…"
+        disabled={!p.ctx.canDiscuss || talkBusy}
+        onSend={sendAsk}
+      />
+      {!p.ctx.canDiscuss && <p className="text-xs text-muted">Shape needs a model in the desktop app. Line works offline.</p>}
+      {!ask.trim() && (
         <>
-          {compareOffer}
-          <label htmlFor="pass-focus" className="reader-question">What do you want from this pass?</label>
-          <textarea
-            id="pass-focus"
-            className="brief-input w-full text-[14px]"
-            rows={3}
-            value={newFocus ?? ''}
-            placeholder="Give me a focus, or leave this blank for a full editorial read."
-            onChange={(e) => setNewFocus(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault()
-                startPass()
-              }
-            }}
-          />
           <span className="flex flex-wrap gap-1.5">
             {FOCUS_STARTERS.map((f) => (
-              <button key={f} className="rounded-full border-transparent bg-wash px-3 py-1 text-left text-[12px] text-muted hover:bg-accent-soft" onClick={() => setNewFocus(f)}>
+              <button key={f} className="rounded-full border-transparent bg-wash px-3 py-1 text-left text-[12px] text-muted hover:bg-accent-soft" disabled={talkBusy} onClick={() => startPass(f)}>
                 {f}
               </button>
             ))}
           </span>
-          <span className="mt-1 flex gap-1.5">
-            <button className={go} onClick={startPass}>
-              {newFocus?.trim() ? 'Read' : 'Editorial read'}
+          <span className="mt-1 flex flex-wrap items-center gap-1.5">
+            <button className={go} disabled={talkBusy} onClick={() => startPass()}>
+              Editorial read
             </button>
-            {cancel}
-          </span>
-        </>
-      ) : (
-        <>
-          <label className="grid gap-1">
-            <span className="text-[12px] text-muted">Who is it from?</span>
-            <input className="brief-input text-[13px]" value={who} onChange={(e) => setWho(e.currentTarget.value)} placeholder="Dana" />
-          </label>
-          <label className="grid gap-1">
-            <span className="text-[12px] text-muted">Paste what they said</span>
-            <textarea className="brief-input text-[13px]" rows={7} value={said} onChange={(e) => setSaid(e.currentTarget.value)} />
-          </label>
-          <p className="m-0 text-[12px] leading-[1.45] text-muted">Stet splits it into points and finds where each lands in the draft. It doesn’t judge the feedback or add its own.</p>
-          {splitError && <p className="m-0 leading-[1.45] break-words text-warn">{splitError}</p>}
-          <span className="mt-1 flex gap-1.5">
-            <button
-              className={go}
-              onClick={() => void startReview()}
-              disabled={!who.trim() || !said.trim() || splitting || !p.ctx.canDiscuss}
-              title={p.ctx.canDiscuss ? undefined : 'Set up a model in Settings to split feedback.'}
-            >
-              {splitting ? 'Splitting…' : 'Split into points'}
-            </button>
-            {cancel}
+            {talkMsgs.length > 0 && <button className={quiet} onClick={resumeConversation}>Resume conversation</button>}
           </span>
         </>
       )}
+      {cancel}
     </div>
   )
 
@@ -789,7 +737,7 @@ export function ShapeCard(p: ShapeCardProps) {
   const unfinished = done && !ready ? p.passes.findIndex((x) => x.points.some((y) => y.status === 'open')) : -1
   const openLeft = unfinished >= 0 ? p.passes[unfinished]!.points.filter((y) => y.status === 'open').length : 0
   const newPassButton = (primary: boolean) => (
-    <button className={primary ? go : 'inline-flex items-center gap-1'} onClick={() => setNewFocus('')}>
+    <button className={primary ? go : 'inline-flex items-center gap-1'} onClick={() => setNewPassOpen(true)}>
       <Plus size={12} aria-hidden="true" /> New pass
     </button>
   )
@@ -923,7 +871,7 @@ export function ShapeCard(p: ShapeCardProps) {
           </button>
           {p.briefChanged && (
             <span className="block">
-              Read against an earlier brief ·{' '}
+              Your answers have changed ·{' '}
               <button className={link} onClick={p.onReread}>
                 Read again
               </button>
@@ -1191,32 +1139,22 @@ export function ShapeCard(p: ShapeCardProps) {
         Show me where
       </button>
     )
-    // A question about the brief is answered in the reply box or the brief; Check now reads a passage, so only when it has one.
-    const brief = pt.brief && (
-      <button className={link} onClick={p.onOpenBrief} title="Your answer can go in the brief too (⌘⇧B)">
-        Open the brief
-      </button>
-    )
     if (!p.ctx.canDiscuss) {
       return (
         <p className="mt-2.5 mb-0 text-[12px] leading-[1.5] text-muted">
           <button className={link} onClick={() => p.onPointStatus(pt.id, 'done')}>
             Mark done
           </button>
-          {brief && <> · {brief}</>}
           {where && <> · {where}</>}
         </p>
       )
     }
+    if (pt.brief && !pt.spots.length) return null
     return (
       <p className="mt-2.5 mb-0 text-[12px] leading-[1.5] text-muted">
-        {(!pt.brief || pt.spots.length > 0) && (
-          <button className={link} onClick={() => p.onCheck(pt.id)} title="Stet reads the marked passage on its own when you pause after changing it">
-            Check now
-          </button>
-        )}
-        {brief && pt.spots.length > 0 && ' · '}
-        {brief}
+        <button className={link} onClick={() => p.onCheck(pt.id)} title="Stet reads the marked passage on its own when you pause after changing it">
+          Check now
+        </button>
         {where && <> · {where}</>}
       </p>
     )
@@ -1287,15 +1225,30 @@ export function ShapeCard(p: ShapeCardProps) {
       </button>
     </li>
   )
+  /** Someone's feedback the conversation has not gone through yet: Stet just offered it, or it stays offered as a reply until their pass exists. */
+  const pending = [...talkMsgs].reverse().find(({ feedback }) =>
+    feedback && !p.passes.some(({ source }) => source?.name === feedback.name && source.feedback === feedback.text),
+  )?.feedback
+  const justOffered = pending && pending === lastTalk?.feedback
+  const replyChip = 'inline-flex items-center gap-1 rounded-lg border-transparent bg-bubble px-2.5 py-1.5 hover:border-line-strong'
+  const feedbackOffer = !talkBusy && pending && (
+    <li className="grid justify-items-end gap-1.5 justify-self-end">
+      <span className="flex flex-wrap justify-end gap-1.5">
+        <button className={replyChip} disabled={!p.ctx.canDiscuss} onClick={() => p.onNewReview(pending.name, pending.text)}>
+          {justOffered ? 'Go through them one at a time' : `Go through ${pending.name}’s points`}
+          <ChevronRight size={12} aria-hidden="true" />
+        </button>
+        {justOffered && (
+          <button className={replyChip} disabled={!p.ctx.canDiscuss} onClick={() => p.onTalkSend('Talk them over first', 'talk')}>
+            Talk them over first
+          </button>
+        )}
+      </span>
+    </li>
+  )
   const talkFace = (
     <>
-      {!talkMsgs.length && (
-        <div className="my-3">
-          <h2 className="reader-question">What are you still turning over?</h2>
-          <p className="mt-2 text-muted">Paste feedback or think out loud about the draft. When you’re ready, we can plan the passes together.</p>
-        </div>
-      )}
-      {!talkBusy && !planOffer && (plan || talkMsgs.some((m) => m.role === 'reader')) && (
+      {!talkBusy && !planOffer && !(pending && justOffered) && (plan || talkMsgs.some((m) => m.role === 'reader')) && (
         <span className="mt-2 flex flex-wrap gap-1.5 text-[12px]">
           {plan && (
             <button className={`${quiet} px-1.5 py-0.5`} onClick={p.onPlanFace}>
@@ -1315,10 +1268,10 @@ export function ShapeCard(p: ShapeCardProps) {
           researching={p.ctx.researchKey === TALK_KEY}
           error={p.ctx.errors[TALK_KEY] || null}
           canSend={p.ctx.canDiscuss}
-          placeholder="Talk about what you want from the next draft…"
+          placeholder="Reply to Stet…"
           onSend={(text) => p.onTalkSend(text, 'talk')}
           onStopLookup={p.ctx.onStopLookup}
-          footer={planOffer || undefined}
+          footer={planOffer || feedbackOffer || undefined}
         />
       </div>
     </>
@@ -1519,7 +1472,8 @@ export function ShapeCard(p: ShapeCardProps) {
               className="text-warn"
               onClick={() => {
                 setConfirmingReset(false)
-                setNewFocus(null)
+                setNewPassOpen(false)
+                setAsk('')
                 p.onStartOver()
               }}
             >

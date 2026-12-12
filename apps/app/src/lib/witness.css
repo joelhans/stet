@@ -44,6 +44,9 @@
 
 /* No ticking clock at rest. A click restarts the wink even during a read. */
 @media (prefers-reduced-motion: no-preference) {
+  .reader .witness-gaze { transition: transform 180ms ease-out var(--lag); }
+  .reader:has(textarea:focus) .witness[data-state='awake'] .witness-gaze { transform: translate(2px, 6px); }
+  .reader:has(textarea:focus) .witness[data-state='awake'] .witness-eye:nth-child(n+3) .witness-gaze { transform: translate(-3px, 6px); }
   .mn-pin .witness-eye { transition: transform 180ms ease-out; }
   .mn-pin-selected .witness-eye { animation: witness-wink 260ms ease-in-out; }
   .witness[data-state='awake'] .witness-lid {

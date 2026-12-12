@@ -6,7 +6,7 @@ import { PassMark } from './ShapeCard.js'
 import { Witness } from './Witness.js'
 import type { Quartet } from './quartet.js'
 
-export const places = ['Write', 'Shape', 'Line', 'Talk', 'Brief'] as const
+export const places = ['Write', 'Shape', 'Line'] as const
 export type Place = (typeof places)[number]
 
 interface ReadingProps {
@@ -44,7 +44,7 @@ export function LineReader(p: ReadingProps & { notes: Note[]; marginOpen: boolea
 }
 
 interface ReaderProps extends ReadingProps {
-  place: Place
+  editingPass: boolean
   comparing: boolean
   width: number
   onResize: (e: React.PointerEvent<HTMLDivElement>) => void
@@ -54,13 +54,13 @@ interface ReaderProps extends ReadingProps {
 }
 
 export function Reader(p: ReaderProps) {
-  const { place, pass } = p
+  const { pass } = p
   const point = currentPoint(pass)
   const finished = passDone(pass)
   const progress = isReady(pass, p.passes) ? 'Ready for Line' : finished ? 'Pass done'
     : point?.status === 'open' ? `Point ${pass.points.indexOf(point) + 1} of ${pass.points.length}`
     : pass.points.length ? 'All points done' : ''
-  const showPass = place === 'Shape' && !pass.unasked
+  const showPass = p.editingPass && !pass.unasked
   return (
     <aside className="reader absolute inset-y-0 right-3 z-[3] flex flex-col" style={{ width: p.width }} aria-label="Reader">
       <div className="absolute inset-y-0 -left-1.5 w-3 cursor-col-resize hover:bg-line/30" role="separator" aria-orientation="vertical" aria-label="Resize the reader" onPointerDown={p.onResize} />

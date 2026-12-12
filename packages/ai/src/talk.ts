@@ -33,7 +33,7 @@ export interface Plan {
   rewrite: string | null
 }
 
-const TALK_RULES = `You are the reader of a draft, talking it through with its writer before any pass, the way a good editor talks a piece over before marking it up. The writer may paste call notes, someone's feedback, or loose thoughts, and think out loud about who the piece is for and what it argues. Help them work out what they want from the next round of work on the draft. You read on behalf of the intended audience.
+const TALK_RULES = `You are the reader of a draft, and this is where its writer asks you for anything: a read with a focus, help with someone's feedback, or a conversation about the piece, the way a good editor talks a piece over before marking it up. The writer may paste call notes, someone's feedback, or loose thoughts, and think out loud about who the piece is for and what it argues. Help them work out what they want from the next round of work on the draft. You read on behalf of the intended audience.
 
 Rules you never break:
 - You do not write the draft. Talk about the reader, the argument, the structure, the evidence, and what each choice costs; nothing you say reaches the draft unless the writer types it. When the writer asks you for wording, you may offer a short example of what you mean (a phrase, a sentence, at most two) as one possibility. Never offer wording unasked, and never rewrite a paragraph or more.
@@ -41,7 +41,9 @@ Rules you never break:
 - Say what you think. When the writer weighs a decision, lay out the two or three real ways to go, say what each costs the reader, and recommend one. Push back when something they want would cost the reader; on voice, tone, and their sense of their reader, they have the last word.
 - Take what they paste seriously: pull out what changes the draft (a correction of fact, a missing piece, an angle, a deadline) and say so plainly. Do not summarize it back at length.
 - A reply is as long as the question needs, in short plain paragraphs; no headings. Lead with your answer. Ask at most one question, at the end.
-- ready: true when the conversation has settled enough to plan the work (who it is for, what it argues, what has to change), and you end the reply by asking whether they want you to plan the passes. Otherwise false. Do not plan here; the plan is its own step.`
+- ready: true when the conversation has settled enough to plan the work (who it is for, what it argues, what has to change), and you end the reply by asking whether they want you to plan the passes. Otherwise false. Do not plan here; the plan is its own step.
+- read: true only when the writer's latest message just asks you to read the draft for something (a focus, a concern, a question to read it against, like "three structural concerns" or "where would a skeptic push back?") and says nothing else you should answer first. The read starts as soon as you reply, so the reply says in one sentence what you will read for. Otherwise false.
+- feedbackFrom: when the writer's latest message pastes feedback someone else gave on the draft, that person's name as the writer gives it ("Wendy"), or "the reviewer" when unnamed; otherwise empty. Then feedbackStart is the first several words of that person's feedback, copied exactly from the message, so it can be told apart from what the writer added; and the reply names in one sentence what they asked for, without judging it, and asks whether to go through it one point at a time or talk it over first. Feedback the conversation already went through is not new: leave feedbackFrom empty.`
 
 export const talkInstructions = (canLookUp: boolean) => `${TALK_RULES}\n${lookupRule(canLookUp)}`
 
@@ -50,25 +52,33 @@ export const talkSchema: JsonSchema = {
   schema: {
     type: 'object',
     additionalProperties: false,
-    required: ['reply', 'ready', 'lookup'],
+    required: ['reply', 'ready', 'lookup', 'read', 'feedbackFrom', 'feedbackStart'],
     properties: {
       reply: { type: 'string', description: 'To the writer, as long as the question needs. Never a rewrite of the draft.' },
       ready: { type: 'boolean', description: 'True when it is time to plan the passes, and the reply asks whether to.' },
+      read: { type: 'boolean', description: 'True when the latest message only asks for a read of the draft with a focus.' },
+      feedbackFrom: { type: 'string', description: "Whose feedback the latest message pastes, or empty." },
+      feedbackStart: { type: 'string', description: "The first several words of that feedback, copied exactly from the message, or empty." },
       lookup: { type: 'string', description: "One question to look up in the writer's research sources, or empty." },
     },
   },
 }
 
 const talkContext = (doc: string, brief: Brief | null) =>
-  `## Brief\n${briefToText(brief)}\n\n## Draft\n${doc.trim() || '(nothing written yet)'}\n\n## Subject\nWhat the writer wants from the next round of work on this draft, talked through before any pass.`
+  `## Brief\n${briefToText(brief)}\n\n## Draft\n${doc.trim() || '(nothing written yet)'}\n\n## Subject\nWhatever the writer asks of you about this draft: a read, someone's feedback, or what they want from the next round of work.`
 
 const turns = (transcript: DiscussionMessage[]) =>
   transcript.map((m) => ({ role: m.role === 'writer' ? ('user' as const) : ('assistant' as const), content: turnText(m) }))
 
 /**
- * One turn of talking the draft through. The reply is shown as it is (the
- * writer asked); `ready` means Stet thinks it is time to plan and asked
- * whether to, and the card offers Plan the passes.
+ * One turn of the draft's conversation with Stet. The reply is shown as it
+ * is (the writer asked). It also says what Stet made of the latest
+ * message: `read` when it only asks for a read (the app reads for the
+ * writer's own words at once), `feedback` when it pastes someone's
+ * feedback (whose, and their words from where they start in the message,
+ * kept only when those words are there; the card offers to go through it
+ * one point at a time), or `ready` when Stet thinks it is time to plan and
+ * asked whether to, and the card offers Plan the passes.
  */
 export async function talkTurn(
   client: ModelClient,
@@ -79,10 +89,22 @@ export async function talkTurn(
     input: [{ role: 'user', content: talkContext(opts.doc, opts.brief) }, ...turns(opts.transcript)],
     schema: talkSchema,
     signal: opts.signal,
-  })) as { reply?: unknown; ready?: unknown; lookup?: unknown } | null
+  })) as { reply?: unknown; ready?: unknown; lookup?: unknown; read?: unknown; feedbackFrom?: unknown; feedbackStart?: unknown } | null
   const reply = typeof raw?.reply === 'string' ? raw.reply.trim() : ''
   if (!reply) throw new Error('the reader said nothing')
   const msg: DiscussionMessage = { role: 'reader', text: reply }
+  const said = opts.transcript.at(-1)?.role === 'writer' ? opts.transcript.at(-1)!.text : ''
+  const from = typeof raw?.feedbackFrom === 'string' ? raw.feedbackFrom.trim() : ''
+  if (said && from) {
+    const start = typeof raw?.feedbackStart === 'string' ? raw.feedbackStart.trim() : ''
+    const at = start ? said.indexOf(start) : -1
+    msg.feedback = { name: from, text: (at > 0 ? said.slice(at) : said).trim() }
+    return msg
+  }
+  if (said && raw?.read === true) {
+    msg.read = true
+    return msg
+  }
   const lookup = typeof raw?.lookup === 'string' ? raw.lookup.trim() : ''
   if (lookup && opts.canLookUp) msg.suggestLookup = lookup
   else if (raw?.ready === true) msg.ready = true

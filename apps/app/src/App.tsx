@@ -246,10 +246,11 @@ export function App() {
   const [briefOpen, setBriefOpen] = useState(false)
   /** The Shape card is out (it shows only at Shape), and which face it shows: the letter, or the point the pass is on. */
   const [cardOpen, setCardOpen] = useState(false)
-  const [splitting, setSplitting] = useState(false)
   const [cardFace, setCardFace] = useState<CardFace>('letter')
   const planning = cardFace === 'talk' || cardFace === 'plan'
-  const place: Place = !cardOpen ? 'Write' : briefOpen ? 'Brief' : depth === 'line' ? 'Line' : planning ? 'Talk' : 'Shape'
+  const place: Place = !cardOpen ? 'Write' : briefOpen || depth === 'shape' ? 'Shape' : 'Line'
+  const editingPass = place === 'Shape' && !planning && !briefOpen
+  const editingStep = editingPass || place === 'Line'
   /** The writer has said something in the brief; otherwise the reader takes all of it from the draft. */
   const hasBrief = briefSaid(brief)
 
@@ -986,13 +987,16 @@ export function App() {
 
   /** Start a Shape pass for what the writer asks now, and read for it. The first pass, until asked, takes the request itself. */
   function startPass(focus: string) {
+    // A typed request can come back after the writer has moved to Line. Keep
+    // the new pass for their return without interrupting Line's read.
+    const readNow = latest.current.depth === 'shape'
     const waiting = latest.current.passes.find((p) => p.id === latest.current.activePass)
     if (waiting?.unasked) {
       const asked: ShapePass = { id: waiting.id, focus: focus.trim(), createdAt: waiting.createdAt, points: waiting.points, ...asTarget(focus) }
       const all = latest.current.passes.map((p) => (p.id === waiting.id ? asked : p))
       setPasses(all)
       latest.current.passes = all
-      void loop.current?.runNow()
+      if (readNow) void loop.current?.runNow()
       return
     }
     const pass = { ...newPass(focus), ...asTarget(focus) }
@@ -1000,7 +1004,7 @@ export function App() {
     latest.current.passes = [...latest.current.passes, pass]
     selectPass(pass.id)
     view.current?.dispatch({ effects: setNotesPass.of(pass.id) })
-    void loop.current?.runNow()
+    if (readNow) void loop.current?.runNow()
   }
 
   /**
@@ -1028,6 +1032,10 @@ export function App() {
       setDiscussions((d) => ({ ...d, [TALK_KEY]: thread }))
       latest.current.discussions = { ...latest.current.discussions, [TALK_KEY]: thread }
       if (reply.plan) setCardFace((face) => face === 'talk' ? 'plan' : face)
+      if (reply.read && text.trim()) {
+        startPass(text.trim())
+        setCardFace('letter')
+      }
       if (reply.suggestLookup) void lookUp(TALK_KEY, null, reply.suggestLookup)
     } catch (e) {
       if (!controller.signal.aborted) setDiscussErrors((errs) => ({ ...errs, [TALK_KEY]: errorText(e) }))
@@ -1104,17 +1112,29 @@ export function App() {
    */
   async function startReview(name: string, feedback: string) {
     const c = latest.current.client
-    if (!c) throw new Error('Set up a model in Settings to split feedback.')
+    if (!c) return
+    discussAbort.current?.abort()
+    const controller = new AbortController()
+    discussAbort.current = controller
     const doc = view.current?.state.doc.toString() ?? ''
-    const { points: split, rewrite } = await splitFeedback(c, { name, feedback, doc: proseOf(doc), brief: latest.current.hasBrief ? latest.current.brief : null })
-    const waiting = latest.current.passes.find((p) => p.id === latest.current.activePass)
-    const base = waiting?.unasked ? { id: waiting.id, createdAt: waiting.createdAt } : newPass('')
-    const pass: ShapePass = { id: base.id, createdAt: base.createdAt, focus: '', source: { name, feedback, ...(rewrite ? { rewrite } : {}) }, points: anchorSpots(doc, pointsFromLetter(split)) }
-    const all = waiting?.unasked ? latest.current.passes.map((p) => (p.id === pass.id ? pass : p)) : [...latest.current.passes, pass]
-    setPasses(all)
-    latest.current.passes = all
-    selectPass(pass.id)
-    view.current?.dispatch({ effects: setNotesPass.of(pass.id) })
+    setDiscussErrors((e) => ({ ...e, [TALK_KEY]: '' }))
+    setDiscussBusy(TALK_KEY)
+    try {
+      const { points: split, rewrite } = await splitFeedback(c, { name, feedback, doc: proseOf(doc), brief: latest.current.hasBrief ? latest.current.brief : null, signal: controller.signal })
+      if (controller.signal.aborted) return
+      const waiting = latest.current.passes.find((p) => p.id === latest.current.activePass)
+      const base = waiting?.unasked ? { id: waiting.id, createdAt: waiting.createdAt } : newPass('')
+      const pass: ShapePass = { id: base.id, createdAt: base.createdAt, focus: '', source: { name, feedback, ...(rewrite ? { rewrite } : {}) }, points: anchorSpots(view.current?.state.doc.toString() ?? doc, pointsFromLetter(split)) }
+      const all = waiting?.unasked ? latest.current.passes.map((p) => (p.id === pass.id ? pass : p)) : [...latest.current.passes, pass]
+      setPasses(all)
+      latest.current.passes = all
+      selectPass(pass.id)
+      view.current?.dispatch({ effects: setNotesPass.of(pass.id) })
+    } catch (e) {
+      if (!controller.signal.aborted) setDiscussErrors((errs) => ({ ...errs, [TALK_KEY]: errorText(e) }))
+    } finally {
+      if (discussAbort.current === controller) setDiscussBusy(null)
+    }
   }
 
   /**
@@ -1297,23 +1317,13 @@ export function App() {
     v.dispatch({ effects: [setNotes.of([]), setNotesDepth.of(DEFAULT_DEPTH), setNotesPass.of(on)] })
   }
 
-  /** Only the editorial steps initiate a read. Talk uses Shape's conversation without asking for a pass. */
   function visit(next: Place) {
     if (next === 'Write') {
       loop.current?.cancelPending()
       toggleBrief(false)
       setCardOpen(false)
       view.current?.focus()
-    } else if (next === 'Brief') toggleBrief(true)
-    else if (next === 'Talk') {
-      loop.current?.cancelPending()
-      setCardOpen(true)
-      toggleBrief(false)
-      setSelectedId(null)
-      setDepth('shape')
-      if (!planning) setCardFace('talk')
     } else {
-      if (planning) setCardFace('letter')
       changeDepth(next === 'Shape' ? 'shape' : 'line')
     }
   }
@@ -1321,10 +1331,14 @@ export function App() {
   function changeDepth(next: Depth) {
     setCardOpen(true)
     toggleBrief(false)
-    if (next === depth && cardOpen && !planning && !briefOpen) return
+    if (next === depth && cardOpen && !briefOpen) return
     setDepth(next)
     latest.current.depth = next
     setSelectedId(null)
+    if (next === 'shape' && planning) {
+      loop.current?.cancelPending()
+      return
+    }
     void loop.current?.runNow()
   }
   useEffect(() => {
@@ -1503,7 +1517,7 @@ export function App() {
 
   /** The pass on screen, and the point its card is turned to (none on the letter, at another step, or with the card away). */
   const shownPass = passes.find((p) => p.id === activePass) ?? passes[0]!
-  const workingPoint = place === 'Shape' && cardFace === 'point' ? (shownPass.points.find((x) => x.id === shownPass.current) ?? undefined) : undefined
+  const workingPoint = editingPass && cardFace === 'point' ? (shownPass.points.find((x) => x.id === shownPass.current) ?? undefined) : undefined
   // The draft marks the point's passage with the reading brace, labeled "here"; it follows edits on its own from then on.
   useEffect(() => {
     view.current?.dispatch({ effects: setHere.of(spotOf(workingPoint)) })
@@ -1575,7 +1589,6 @@ export function App() {
 
   function toggleCard() {
     if (cardOpen) visit('Write')
-    else if (briefOpen || planning) setCardOpen(true)
     else changeDepth(depth)
   }
   const toggleCardRef = useRef(toggleCard)
@@ -1813,7 +1826,7 @@ export function App() {
     await saveSettings(next)
     await checkProgram(next)
     setShowSettings(false)
-    if ((place === 'Shape' || place === 'Line') && (settings?.provider !== next.provider || settings.model !== next.model || settings.guide !== next.guide || missingProgram)) {
+    if (editingStep && (settings?.provider !== next.provider || settings.model !== next.model || settings.guide !== next.guide || missingProgram)) {
       void loop.current?.runNow()
     }
   }
@@ -1949,7 +1962,7 @@ export function App() {
   function rereadNow() {
     setCardOpen(true)
     toggleBrief(false)
-    if (planning) setCardFace('letter')
+    if (planning && depth === 'shape') setCardFace('letter')
     void loop.current?.reread()
   }
 
@@ -2035,7 +2048,7 @@ export function App() {
   }, [])
 
 
-  const busy = status === 'thinking' || comparing || splitting || !!discussBusy || !!researchKey || !!checking || !!rescoring || openingIds.length > 0
+  const busy = status === 'thinking' || comparing || !!discussBusy || !!researchKey || !!checking || !!rescoring || openingIds.length > 0
   const reader = settings && { busy, quartet: settings.quartet, reading: status === 'thinking', error: status === 'error' ? statusError : null, waitingForDraft, onReread: rereadNow }
   return (
     <div className="canvas grid h-full grid-rows-[auto_minmax(0,1fr)_auto]" data-place={place}>
@@ -2272,11 +2285,11 @@ export function App() {
               liveMarkdown={settings?.liveMarkdown ?? true}
               doc={initialDoc}
               onReady={onReady}
-              onAsk={client && place === 'Shape' ? (quote) => askAboutPassage(drafting.draft, quote) : null}
+              onAsk={client && editingPass ? (quote) => askAboutPassage(drafting.draft, quote) : null}
               onDocChange={() => {
                 setDirty(true)
                 if (latest.current.prFile) syncUncommitted()
-                if (place === 'Shape' || place === 'Line') loop.current?.touch()
+                if (editingStep) loop.current?.touch()
                 touchPoint()
                 checkMoved()
               }}
@@ -2310,7 +2323,7 @@ export function App() {
             {reader && <Activity mode={cardOpen && place !== 'Line' ? 'visible' : 'hidden'}>
             <Reader
               {...reader}
-              place={place}
+              editingPass={editingPass}
               comparing={comparing || paneShown}
               pass={shownPass}
               passes={passes}
@@ -2324,7 +2337,7 @@ export function App() {
               )}
               <Activity mode={briefOpen ? 'hidden' : 'visible'}>
                   <ShapeCard
-                    key={editorKey}
+                    key={`${editorKey}:${drafting.draft}`}
                     passes={passes}
                     activePass={activePass}
                     face={cardFace}
@@ -2350,10 +2363,7 @@ export function App() {
                     onJump={jumpToSpot}
                     onSelectPass={selectPass}
                     onNewPass={startPass}
-                    onNewReview={async (name, feedback) => {
-                      setSplitting(true)
-                      try { await startReview(name, feedback) } finally { setSplitting(false) }
-                    }}
+                    onNewReview={startReview}
                     onStartOver={() => startOver()}
                     draft={drafting.draft}
                     earlier={drafting.drafts}
@@ -2366,7 +2376,10 @@ export function App() {
                     onCompare={() => void compareNow()}
                     onStepToLine={() => changeDepth('line')}
                     onAddPoint={addPoint}
-                    onTalk={() => setCardFace('talk')}
+                    onTalk={() => {
+                      loop.current?.cancelPending()
+                      setCardFace('talk')
+                    }}
                     onPlanFace={() => setCardFace('plan')}
                     onTalkSend={(text, mode) => void talk(text, mode)}
                     onAcceptPlan={acceptPlan}
