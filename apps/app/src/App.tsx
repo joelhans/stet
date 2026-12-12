@@ -569,20 +569,31 @@ export function App() {
       const brief = latest.current.hasBrief ? latest.current.brief : null
       // Without a model nothing is sorted: line comments stay on their lines, the rest is a point each.
       const sorted: Record<string, ReviewSort> = c && threads.length ? await sortReview(c, { comments: threads, brief }) : {}
-      const big = new Map<string, { avatar: string; parts: string[] }>()
-      const add = (login: string, avatar: string, part: string) => {
-        const r = big.get(login) ?? { avatar, parts: [] }
-        r.parts.push(part)
-        big.set(login, r)
-      }
-      for (const s of summaries) add(s.login, s.avatar, s.body)
-      for (const t of threads) if (sorted[t.id] === 'shape') add(t.login, t.avatar, `On "${t.quote}": ${t.body}`)
       const doc = () => view.current?.state.doc.toString() ?? ''
+      // A line comment left on words the working draft no longer has (the writer rewrote it after the review) has no line to sit on.
+      // It joins the reviewer's pass as a point in their words, recalling the passage in the last draft when that draft has it.
+      // A typo in words that are gone asks nothing, and neither does a thread resolved on GitHub, so those arrive done or not at all.
+      const last = latest.current.drafting.drafts.at(-1)
+      const gone = new Set(threads.filter((t) => sorted[t.id] !== 'shape' && !findQuote(doc(), t.quote)).map((t) => t.id))
+      const big = new Map<string, { avatar: string; parts: string[]; asked: string[]; direct: Point[] }>()
+      const reviewer = (login: string, avatar: string) => {
+        const r = big.get(login) ?? { avatar, parts: [], asked: [], direct: [] }
+        big.set(login, r)
+        return r
+      }
+      for (const s of summaries) reviewer(s.login, s.avatar).asked.push(s.body)
+      for (const t of threads) if (sorted[t.id] === 'shape') reviewer(t.login, t.avatar).asked.push(`On "${t.quote}": ${t.body}`)
+      for (const t of threads) {
+        if (!gone.has(t.id) || sorted[t.id] === 'copy') continue
+        const r = reviewer(t.login, t.avatar)
+        r.parts.push(`On "${t.quote}" (no longer in this draft): ${t.body}`)
+        const was = last && findQuote(last.text, t.quote) ? { was: [t.quote] } : {}
+        r.direct.push({ id: t.id, text: t.body, status: t.resolved ? 'done' : 'open', spots: [], ...was })
+      }
       const split = await Promise.all(
         [...big].map(async ([login, r]) => {
-          const feedback = r.parts.join('\n\n')
-          const points = c ? (await splitFeedback(c, { name: login, feedback, doc: proseOf(doc()), brief })).points : r.parts.map((text) => ({ text, quotes: [] }))
-          return { login, avatar: r.avatar, feedback, points }
+          const asked = r.asked.length ? (c ? (await splitFeedback(c, { name: login, feedback: r.asked.join('\n\n'), doc: proseOf(doc()), brief })).points : r.asked.map((text) => ({ text, quotes: [] }))) : []
+          return { login, avatar: r.avatar, feedback: [...r.asked, ...r.parts].join('\n\n'), points: asked, direct: r.direct }
         }),
       )
       const v = view.current
@@ -592,7 +603,7 @@ export function App() {
       const now = v.state.field(notesField).notes
       const text = v.state.doc
       const fresh = threads
-        .filter((t) => sorted[t.id] !== 'shape' && !now.some((n) => n.id === t.id))
+        .filter((t) => sorted[t.id] !== 'shape' && !gone.has(t.id) && !now.some((n) => n.id === t.id))
         .map((t): Note => {
           const hint = t.line && t.line <= text.lines ? text.line(t.line).from : 0
           const anchor = findQuote(text.toString(), t.quote, hint)
@@ -608,7 +619,7 @@ export function App() {
         let all = latest.current.passes
         let pick: string | null = null
         for (const r of split) {
-          const points = anchorSpots(doc(), pointsFromLetter(r.points))
+          const points = [...anchorSpots(doc(), pointsFromLetter(r.points)), ...r.direct]
           const theirs = all.find((p) => p.source?.github?.login === r.login)
           if (theirs) {
             all = all.map((p) =>

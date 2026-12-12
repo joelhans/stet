@@ -647,7 +647,11 @@ A writing tool where AI critiques and questions but never writes.
   (`Note.by`: login, avatar, the comment's URL, its replies on GitHub),
   anchored by the words the comment was left on (the end of its diff
   hunk, `commentedText`) near its line, never by a model quote; a thread
-  resolved on GitHub arrives done. They look like a person's, not the
+  resolved on GitHub arrives done. A line comment on words the working draft no
+  longer has (the writer rewrote after the review) is not a note: it
+  joins its reviewer's pass as a point in their words, with `Point.was`
+  when the last draft has those words, so opening it marks them in the
+  earlier draft's pane; a copy comment on words that are gone is dropped. They look like a person's, not the
   reader's: the reviewer's avatar on the pin, an `@handle` tag with the
   avatar in the bubble, a solid ink underline (`mn-by`), the replies on
   GitHub under the comment, and a GitHub link. Done, Reopen and a thread

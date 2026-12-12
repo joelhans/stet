@@ -56,7 +56,10 @@ becomes a plan in `docs/` when Joel picks it.
   opens and whenever the window comes back. Review summaries and the PR's
   conversation, plus the line comments the model sorts as big-picture,
   become the reviewer's pass (their avatar where the score goes, split
-  into points like pasted feedback); the other line comments are notes at
+  into points like pasted feedback); a line comment left on words the
+  new draft no longer has becomes a point in that pass too, recalling
+  the passage in the earlier draft's pane when it was there (Joel, Dec 9,
+  for a post rewritten while its review came in); the other line comments are notes at
   Line on the line they were left on, with the reviewer's avatar on the
   pin and their handle on the tag, underlined in ink instead of the
   accent, worked with Done, Reopen, and a thread, with replies on GitHub
