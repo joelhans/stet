@@ -27,7 +27,7 @@ Your draft goes to Anthropic or OpenAI through the CLI you picked, under that CL
 
 ## Install
 
-Download the latest installer for macOS, Windows, or Linux from [Releases](https://github.com/joelhans/stet/releases). The builds are unsigned; on macOS, run `xattr -dr com.apple.quarantine /Applications/Stet.app` once after installing.
+Download the latest installer for macOS, Windows, or Linux from [Releases](https://github.com/joelhans/stet/releases). The macOS app is signed and notarized. The Windows installer isn't signed yet, so the first time, SmartScreen may say it protected your PC: click **More info**, then **Run anyway**.
 
 Then install and log into [Claude Code](https://code.claude.com/docs/en/overview) or [Codex](https://developers.openai.com/codex/cli) from a terminal.
 
