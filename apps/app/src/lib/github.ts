@@ -31,6 +31,8 @@ export interface PrFile {
   sha: string
   /** That version's text. The working copy differs from it when there is something to commit. */
   base: string
+  /** Review comments already brought into Stet (`ReviewComment.id`), so each arrives once, as a note or as part of a reviewer's pass. */
+  seen?: string[]
 }
 
 const PR_URL = /github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/
@@ -103,4 +105,109 @@ export async function commitFile(gh: CommandRunner, file: PrFile, text: string, 
   if (res.code !== 0) throw new CommandError('gh', res)
   const body = JSON.parse(res.stdout) as { content: { sha: string }; commit: { html_url: string } }
   return { sha: body.content.sha, commitUrl: body.commit.html_url }
+}
+
+/** Someone's comment on the pull request, as Stet keeps it: who, where it lives on GitHub, and what they said. */
+export interface ReviewComment {
+  /** `gh:` and GitHub's id for the comment, so the same comment is the same note or part of the same pass. */
+  id: string
+  login: string
+  avatar: string
+  url: string
+  body: string
+}
+
+/** A conversation on lines of the post: its first comment, the words it was left on, and the replies under it. */
+export interface ReviewThread extends ReviewComment {
+  /** The commented lines as they read in the diff, the note's anchor. */
+  quote: string
+  /** The commented (last) line in the head version, or null when the thread is outdated. */
+  line: number | null
+  resolved: boolean
+  replies: { login: string; avatar: string; body: string }[]
+}
+
+/** What reviewers left on the pull request for one file: summaries and conversation (the big picture), and threads on its lines. */
+export interface Review {
+  summaries: ReviewComment[]
+  threads: ReviewThread[]
+}
+
+const REVIEW_QUERY = `query($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      author { login }
+      reviews(first: 100) { nodes { databaseId body url author { __typename login avatarUrl(size: 48) } } }
+      comments(first: 100) { nodes { databaseId body url author { __typename login avatarUrl(size: 48) } } }
+      reviewThreads(first: 100) {
+        nodes {
+          isResolved path line originalLine startLine originalStartLine diffSide
+          comments(first: 50) { nodes { databaseId body url diffHunk author { __typename login avatarUrl(size: 48) } } }
+        }
+      }
+    }
+  }
+}`
+
+type Author = { __typename?: string; login: string; avatarUrl: string } | null
+type GhComment = { databaseId: number; body: string; url: string; author: Author; diffHunk?: string }
+
+/**
+ * The words a line comment was left on, from its diff hunk: the hunk ends
+ * at the commented line, so its last `count` lines on the new side are
+ * them. A comment on a blank line takes the nearest line above with words.
+ */
+export function commentedText(hunk: string, count: number): string {
+  const lines = hunk
+    .split('\n')
+    .filter((l) => !l.startsWith('@@') && !l.startsWith('-') && !l.startsWith('\\'))
+    .map((l) => l.slice(1))
+  let end = lines.length
+  while (end > 0 && !lines[end - 1]!.trim()) end--
+  return lines
+    .slice(Math.max(0, end - Math.max(1, count)), end)
+    .join('\n')
+    .trim()
+}
+
+/**
+ * Every review comment on the pull request that is about `file.path`, read
+ * through the writer's `gh` login (GraphQL, one call). Read only: Stet never
+ * writes to the pull request. Comments from the PR's author and from bots
+ * are left out (the author's own replies stay in their threads), and so are
+ * comments on lines the PR removed, which the draft no longer has.
+ */
+export async function fetchReview(gh: CommandRunner, file: Pick<PrFile, 'url' | 'number' | 'path'>): Promise<Review> {
+  const [, owner, repo] = /github\.com\/([\w.-]+)\/([\w.-]+)\/pull\//.exec(file.url) ?? []
+  if (!owner || !repo) throw new Error(`Not a pull request: ${file.url}`)
+  const res = await runOrThrow(gh, {
+    program: 'gh',
+    args: ['api', 'graphql', '-f', `query=${REVIEW_QUERY}`, '-F', `owner=${owner}`, '-F', `repo=${repo}`, '-F', `number=${file.number}`],
+  })
+  const pr = (JSON.parse(res.stdout) as { data?: { repository?: { pullRequest?: Record<string, any> | null } } }).data?.repository?.pullRequest
+  if (!pr) throw new Error(`Could not read the review on #${file.number}.`)
+  const writer = pr.author?.login as string | undefined
+  const someoneElse = (a: Author): a is NonNullable<Author> => !!a && a.__typename !== 'Bot' && !a.login.endsWith('[bot]') && a.login !== writer
+  const comment = (c: GhComment): ReviewComment => ({ id: `gh:${c.databaseId}`, login: c.author!.login, avatar: c.author!.avatarUrl, url: c.url, body: c.body.trim() })
+  const summaries = [...(pr.reviews?.nodes ?? []), ...(pr.comments?.nodes ?? [])]
+    .filter((c: GhComment) => someoneElse(c.author) && c.body.trim())
+    .map(comment)
+  const threads = (pr.reviewThreads?.nodes ?? []).flatMap((t: any): ReviewThread[] => {
+    const [first, ...rest] = (t.comments?.nodes ?? []) as GhComment[]
+    if (t.path !== file.path || t.diffSide === 'LEFT' || !first || !someoneElse(first.author) || !first.body.trim()) return []
+    const last = t.line ?? t.originalLine
+    const start = t.line ? (t.startLine ?? t.line) : (t.originalStartLine ?? t.originalLine)
+    const quote = commentedText(first.diffHunk ?? '', last && start ? last - start + 1 : 1)
+    if (!quote) return []
+    return [
+      {
+        ...comment(first),
+        quote,
+        line: t.line ?? null,
+        resolved: !!t.isResolved,
+        replies: rest.filter((c) => c.author && c.body.trim()).map((c) => ({ login: c.author!.login, avatar: c.author!.avatarUrl, body: c.body.trim() })),
+      },
+    ]
+  })
+  return { summaries, threads }
 }

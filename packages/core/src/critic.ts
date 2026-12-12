@@ -5,6 +5,8 @@ import type { Depth, Impression } from './depth.js'
 /** A note from an earlier read and what the writer said about it, so a critic does not repeat itself. */
 export interface PriorNote extends Draft {
   status: NoteStatus
+  /** The login of the person who left it on the pull request, when it is not the reader's own. */
+  by?: string
   replies: { role: 'writer' | 'reader'; text: string }[]
 }
 

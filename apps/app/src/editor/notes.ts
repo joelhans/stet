@@ -58,20 +58,28 @@ class PinMarker extends GutterMarker {
     return (
       other.selected === this.selected &&
       other.notes.length === this.notes.length &&
-      other.notes.every((n, i) => n.id === this.notes[i]!.id && n.kind === this.notes[i]!.kind && n.status === this.notes[i]!.status)
+      other.notes.every((n, i) => n.id === this.notes[i]!.id && n.kind === this.notes[i]!.kind && n.status === this.notes[i]!.status && n.by?.avatar === this.notes[i]!.by?.avatar)
     )
   }
   override toDOM(): HTMLElement {
     const open = this.notes.filter((n) => n.status === 'open')
     const settled = open.length === 0
     const lead = [...(settled ? this.notes : open)].sort((a, b) => severityRank[a.severity] - severityRank[b.severity])[0]!
+    // A reviewer's open comment shows their face, so a line a person commented on is told from the reader's at a glance.
+    const person = settled ? undefined : open.find((n) => n.by)?.by
     const el = document.createElement('button')
-    el.className = `mn-pin mn-${lead.kind}${this.selected ? ' mn-pin-selected' : ''}${settled ? ' mn-pin-settled' : ''}`
+    el.className = `mn-pin mn-${lead.kind}${person ? ' mn-pin-person' : ''}${this.selected ? ' mn-pin-selected' : ''}${settled ? ' mn-pin-settled' : ''}`
     el.type = 'button'
     el.dataset.noteIds = this.notes.map((n) => n.id).join(' ')
-    el.title = this.notes.length === 1 ? `${settled ? 'done' : lead.kind}: ${lead.body}` : `${this.notes.length} notes`
+    el.title = this.notes.length === 1 ? `${settled ? 'done' : (lead.by?.login ?? lead.kind)}: ${lead.body}` : `${this.notes.length} notes`
     el.setAttribute('aria-label', el.title)
-    el.append(createElement(settled ? Check : MessageSquare, { width: 14, height: 14, 'stroke-width': 2, 'aria-hidden': 'true' }))
+    if (person) {
+      const img = document.createElement('img')
+      img.src = person.avatar
+      img.alt = ''
+      img.className = 'mn-avatar'
+      el.append(img)
+    } else el.append(createElement(settled ? Check : MessageSquare, { width: 14, height: 14, 'stroke-width': 2, 'aria-hidden': 'true' }))
     if (this.notes.length > 1) {
       const count = document.createElement('span')
       count.className = 'mn-pin-count'
@@ -130,7 +138,7 @@ function buildDecorations(state: NotesState): DecorationSet {
     if (note.status !== 'open' || !note.anchor) continue
     const active = note.id === state.selectedId ? ' mn-active' : ''
     ranges.push(
-      Decoration.mark({ class: `mn-mark mn-${note.kind} mn-sev-${note.severity}${active}`, attributes: { 'data-note-id': note.id } }).range(
+      Decoration.mark({ class: `mn-mark mn-${note.kind} mn-sev-${note.severity}${note.by ? ' mn-by' : ''}${active}`, attributes: { 'data-note-id': note.id } }).range(
         note.anchor.from,
         note.anchor.to,
       ),
@@ -228,6 +236,10 @@ const theme = EditorView.baseTheme({
   '.mn-pin.mn-pin-settled': { color: 'var(--color-done)', opacity: '0.7' },
   '.mn-pin.mn-pin-settled:hover, .mn-pin.mn-pin-settled.mn-pin-selected': { opacity: '1', background: 'var(--color-done-soft)' },
   '.mn-pin svg': { display: 'block' },
+  '.mn-pin.mn-pin-person': { opacity: '1', padding: '1px' },
+  '.mn-pin.mn-pin-person:hover, .mn-pin.mn-pin-person.mn-pin-selected': { background: 'var(--color-wash)' },
+  '.mn-avatar': { display: 'block', width: '16px', height: '16px', borderRadius: '50%', boxShadow: '0 0 0 1.5px var(--color-bg), 0 0 0 2.5px var(--color-line)' },
+  '.mn-pin-selected .mn-avatar': { boxShadow: '0 0 0 1.5px var(--color-bg), 0 0 0 2.5px var(--color-fg)' },
   '.mn-pin-count': { fontSize: '10px', lineHeight: '1' },
   // Every mark is the reader's color; the dotted underline is the stet mark itself.
   '.mn-mark': {
@@ -240,6 +252,9 @@ const theme = EditorView.baseTheme({
   '.mn-mark.mn-sev-high': { textDecorationColor: 'var(--color-accent)' },
   '.mn-mark.mn-sev-low': { textDecorationColor: 'color-mix(in oklch, var(--color-accent) 45%, transparent)' },
   '.mn-mark.mn-active': { background: 'var(--color-accent-soft)' },
+  // A reviewer's comment is a person's, not the reader's: underlined in ink, and marked in the wash when open.
+  '.mn-mark.mn-by': { textDecorationStyle: 'solid', textDecorationThickness: '1px', textDecorationColor: 'color-mix(in oklch, var(--color-fg) 40%, transparent)' },
+  '.mn-mark.mn-by.mn-active': { background: 'var(--color-wash)' },
 })
 
 export function notesExtension(): Extension {

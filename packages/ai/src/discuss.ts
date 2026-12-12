@@ -107,7 +107,9 @@ const impressionToText = (i: Impression) =>
 
 /** The brief, the draft, and what the thread is about: the opening of every turn and of a lookup. */
 export function contextText(opts: { doc: string; brief: Brief | null; note: Note | null; point?: string; impression?: Impression | null; rewrite?: Rewrite }): string {
-  const subject = opts.note
+  const subject = opts.note?.by
+    ? `## The reviewer's comment under discussion\n${opts.note.by.login}, a person reviewing the draft on GitHub, left this comment. It is theirs, not yours: help the writer work through what they asked, as they meant it, without judging whether they are right.\nAbout: ${opts.note.quote ? `"${opts.note.quote}"` : 'the whole piece'}\nComment: ${opts.note.body}${(opts.note.by.replies ?? []).map((r) => `\nReply on GitHub from ${r.login}: ${r.body}`).join('')}`
+    : opts.note
     ? `## The note under discussion\nKind: ${opts.note.kind}. Severity: ${opts.note.severity}.\nAbout: ${opts.note.quote ? `"${opts.note.quote}"` : 'the whole piece'}\nNote: ${opts.note.body}`
     : opts.point
       ? `## The point being worked\n${opts.point}`

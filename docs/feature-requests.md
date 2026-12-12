@@ -50,6 +50,21 @@ becomes a plan in `docs/` when Joel picks it.
   and other unstated style preferences are no longer notes. In a thread,
   the writer has the last word on voice and tone. Judge it by use; log
   what still grates in `wrong-notes.md` under taste.
+- **Peer review from GitHub, sorted by step** (Nov 29, 2026; Joel's
+  request of Nov 24 with his Nov 25 "Later" line): a post opened from a
+  pull request pulls its review through the writer's `gh` login when it
+  opens and whenever the window comes back. Review summaries and the PR's
+  conversation, plus the line comments the model sorts as big-picture,
+  become the reviewer's pass (their avatar where the score goes, split
+  into points like pasted feedback); the other line comments are notes at
+  Line on the line they were left on, with the reviewer's avatar on the
+  pin and their handle on the tag, underlined in ink instead of the
+  accent, worked with Done, Reopen, and a thread, with replies on GitHub
+  shown under them. Done here does not resolve anything on GitHub:
+  nothing is written to the PR (resolving there would be an opt-in write
+  to ask about first). The reader hears reviewers' comments as earlier
+  notes so it does not repeat them; they never use up its note budget and
+  it never revisits them unasked.
 
 - **Talk it through** (Dec 9, 2026; see `plan-talk-it-through.md`): a third
   tab in New pass (also in the pass menu) for talking the draft over
@@ -97,7 +112,6 @@ Decided and deleted; in git history if ever wanted back.
 - **Make closing a note feel earned.** When the writer has made a change and the reader agrees the note is settled (in its thread or a revisit), offer the close right there: a "Done" button at the end of the reader's reply, or the existing Done glowing in mint, with a small satisfying check when it lands. Today Done is a small gray text link that is easy to miss, so finishing a note feels like nothing happened.
 - **Subtler motion.** Small animations that show what changed: the reading brace (`reading.ts`) drawn in from its cusp outward instead of appearing whole; the pill's note count turning its `MessageSquare` into the `X` when the margin opens, rather than swapping icons (`ReaderPill.tsx`).
 - **Say why a note is closed, and let the reader learn from it.** Done is the only way to close a note today. Wanted: a few ways to close one that mean different things: "Wrong" (the note misreads the draft), "Agree to disagree" (it's a fair point, but the writer is going a different way), and the existing reply to hash it out. The reader should then adjust: if the writer keeps rejecting one kind or theme of note (style, say), it raises fewer of them, at the note level and for whole themes. "Agree to disagree" needs more nuance than "Wrong": the point may be fair, it just isn't wanted here. Where it starts today: the reader already gets earlier notes back with their `status` and replies (`PriorNote`), but only for that file and step, and only so it doesn't repeat them; nothing carries across kinds, passes or files. Related: "Stop shaving away the writer's voice" and mining dismissals into an eval set, below. (Joel and a writer who tried Stet, Nov 18, 2026.)
-- **Peer review from GitHub, worked like the reader's notes.** Pull the review comments on a post's pull request (line comments and review summaries) into the draft as notes the writer works through the same way: anchored to their lines, Done, Reopen, a thread. They must look different from the reader's at a glance, in a fun way: the reviewer's GitHub avatar on the pin and in the bubble instead of the four dots, their handle on the tag. Where it starts today: Open PR already knows the PR and goes through the writer's `gh` login (`lib/github.ts`); `gh api repos/<o>/<r>/pulls/<n>/comments` gives each comment's path, line and body, and the notes would anchor by line (or by the commented text) rather than by a model's quote. Open questions: whether Done here resolves the review thread on GitHub (a write the writer should opt into), and whether the reader can see peers' comments so it does not repeat them. (Joel, Nov 24, 2026.) Later: sort each comment into Shape-flavored (a person's pass) or Line-flavored (anchored notes at Line), so the writer sees only the kind they're working on (Joel, Nov 25; see `plan-docked-letter.md`).
 - **Claude only.** The HTTP providers (the gateway, OpenAI, the custom endpoint) and the keychain went on Dec 7, 2026; Codex stays for launch (Joel's call). The original ask: remove Codex, the HTTP gateway, OpenAI and the custom endpoint from Settings (and `providers.ts`, `createCodexCliClient`, `createResponsesClient`), and make the Claude Code login the best it can be: it is all Joel uses. Settings got simpler for it, and is a full-window page now. This changes a non-negotiable in AGENTS.md, which names the `claude` and `codex` CLIs and keeps HTTP providers with a key as a fallback, and the Rust allowlist (`codex` would go). (Joel, Nov 23, 2026.)
 - Feed the whole-piece conversation into "Read again".
 - Mine dismissals and `wrong-notes.md` into an eval set the prompts are checked against.

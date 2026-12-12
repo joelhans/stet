@@ -59,7 +59,13 @@ export interface ShapePass {
   /** The point the writer last opened in the card; unset until they start working the points. */
   current?: string
   /** A person's pass: whose feedback it is and what they said, whole. Its points are theirs, split by Stet; it has no letter and no score. */
-  source?: { name: string; feedback: string; rewrite?: string }
+  source?: {
+    name: string
+    feedback: string
+    rewrite?: string
+    /** A reviewer on the post's pull request: their GitHub avatar stands in for the score, and their later comments join this pass. */
+    github?: { login: string; avatar: string }
+  }
   /**
    * A comparison pass: the working draft read against an earlier one
    * (`against`, with its score then) and the feedback it answers. Its

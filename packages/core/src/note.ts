@@ -50,6 +50,18 @@ export interface Note extends Draft {
   status: NoteStatus
   /** The Shape pass that raised it. Absent on Line notes and the offline checks, which show in every pass. */
   pass?: string
+  /** A person's comment from the post's pull request, not the reader's: who left it. Its body is their words, anchored by the line they commented on. */
+  by?: Reviewer
+}
+
+/** Someone who commented on the pull request, as GitHub shows them, and what was said under their comment there. */
+export interface Reviewer {
+  login: string
+  avatar: string
+  /** The comment on GitHub. */
+  url: string
+  /** Replies to it on GitHub, oldest first. Read only: Stet never writes to the pull request. */
+  replies?: { login: string; avatar: string; body: string }[]
 }
 
 /** Content-derived id: the same observation about the same text is the same note. */

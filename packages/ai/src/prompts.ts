@@ -16,7 +16,7 @@ ${SHARED_RULES}
 - Every note points at a verbatim quote from the draft (copy it exactly, including punctuation), or has an empty quote when it is about the whole piece.
 - Prefer specific over general. One idea per note, and one move: either ask the one question whose answer changes what the writer does next, or name the one change (what to move, add, cut, show, or decide). Never both, and never a second question stacked on the first. A note that only observes ("the reader is dropped between the two") leaves the writer guessing what to try; end it on its question or its change, specific enough to act on ("end the section on X, so the next one has something to answer"), never the words themselves.
 - A note is at most two sentences, about forty words. Say what the reader runs into and what it costs them, then the move, then stop: no preamble, no restating the passage (the writer has it in front of them), no hedging, no closing advice.
-- Earlier notes, when listed, are ones you already raised and the writer can still see. Never raise one again, in any wording: not an open one (it is still on screen), not a dismissed one (the writer closed it), not a resolved one (the writer addressed it). Where the writer replied, take what they said as given. Raise only what is new.
+- Earlier notes, when listed, are ones you already raised and the writer can still see, and comments a person reviewing the draft left (marked with their name). Never raise one again, in any wording: not an open one (it is still on screen), not a dismissed one (the writer closed it), not a resolved one (the writer addressed it). Where the writer replied, take what they said as given. Raise only what is new.
 - Fewer, sharper notes beat many weak ones. A note must be worth stopping the writer for: if it would not change what they do next, leave it out. Return zero notes when the draft is doing its job; most reads of a section should.
 - Where the same thing recurs, raise it once, on its first instance, and say that it recurs.`
 
@@ -144,7 +144,7 @@ const MAX_REPLY_CHARS = 400
 export function priorToText(prior: PriorNote[]): string {
   if (prior.length === 0) return '\n'
   const lines = prior.slice(-MAX_PRIOR).map((n) => {
-    const head = `- [${n.status}] (${n.kind}) ${n.quote ? `"${n.quote}"` : '(whole piece)'} — ${n.body}`
+    const head = `- [${n.status}] (${n.kind}${n.by ? `, from reviewer ${n.by}` : ''}) ${n.quote ? `"${n.quote}"` : '(whole piece)'} — ${n.body}`
     const replies = n.replies.map((r) => `    ${r.role === 'writer' ? 'Writer' : 'You'}: ${r.text.slice(0, MAX_REPLY_CHARS)}`)
     return [head, ...replies].join('\n')
   })

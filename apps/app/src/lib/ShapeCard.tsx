@@ -3,6 +3,7 @@ import type { BriefField, Point } from '@stet/core'
 import { latestPlan, type DiscussionMessage, type Plan } from '@stet/ai'
 import { ArrowDown, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Columns2, Ellipsis, MessageCircle, FileText, Plus, RotateCcw, SkipForward, User, X } from 'lucide-react'
 import type { NoteContext } from './NoteCard.js'
+import { Avatar } from './NoteCard.js'
 import { Composer, PendingMessage, Thread, ThreadMessage } from './Thread.js'
 import { currentPoint, isReady, nextPlanned, passDone, passLabel, pieceKey, TALK_KEY, type ShapePass } from './sessionStore.js'
 import type { Draft } from './drafts.js'
@@ -43,7 +44,13 @@ export function ScoreDots({ score }: { score: number | null }) {
 
 /** What marks a pass: its score, or for a person's pass, the person. */
 export const PassMark = ({ pass }: { pass: ShapePass }) =>
-  pass.source ? <User size={13} className="shrink-0 text-muted" aria-label={pass.source.name} /> : <ScoreDots key={pass.id} score={pass.impression?.score ?? null} />
+  pass.source?.github ? (
+    <Avatar src={pass.source.github.avatar} login={pass.source.github.login} size={14} />
+  ) : pass.source ? (
+    <User size={13} className="shrink-0 text-muted" aria-label={pass.source.name} />
+  ) : (
+    <ScoreDots key={pass.id} score={pass.impression?.score ?? null} />
+  )
 
 export interface ShapeCardProps {
   /** Every Shape pass, oldest first, and the one on screen. */

@@ -35,6 +35,10 @@ export interface CritiqueLoop {
  * across the piece) is dropped,
  * so pause after pause never piles notes up.
  *
+ * Reviewers' comments from the post's pull request (`Note.by`) are notes
+ * too: the critic hears them as earlier notes so it does not repeat them,
+ * but they never count against its budget and are never revisited.
+ *
  * Alongside each run, notes whose quoted text the writer has changed go back
  * to the reader (`revisit`) with the whole draft; its verdict lands in each
  * note's thread, settles the note as resolved when it is met, and otherwise
@@ -115,6 +119,7 @@ export function startCritiqueLoop(opts: {
         quote: n.quote,
         body: n.body,
         status: n.status,
+        ...(n.by ? { by: n.by.login } : {}),
         replies: opts.replies(n),
       }))
       // Mechanical notes from before this run; the ones not raised again go when it ends.
@@ -170,7 +175,8 @@ export function startCritiqueLoop(opts: {
         const settled = kept.filter((n) => !again(n))
         const added = withinBudget(
           opts.view.state.doc.toString(),
-          settled.filter((n) => visibleAt(n, depth, pass)),
+          // A reviewer's comment is theirs; it never takes the reader's room.
+          settled.filter((n) => visibleAt(n, depth, pass) && !n.by),
           [...kept.filter(again), ...anchored.filter((n) => !known.has(n.id))],
           depth,
         )
@@ -210,7 +216,8 @@ export function startCritiqueLoop(opts: {
     const doc = opts.view.state.doc
     // Notes at another depth are out of sight; they wait there.
     const changed: RevisitNote[] = current()
-      .filter((n) => n.status === 'open' && !n.mechanical && atDepth(n.kind, depth) && (fresh || isEdited(n, doc)))
+      // A reviewer's comment is not the reader's to judge unasked; the writer closes it, or talks it through in its thread.
+      .filter((n) => n.status === 'open' && !n.mechanical && !n.by && atDepth(n.kind, depth) && (fresh || isEdited(n, doc)))
       .map((n) => ({ note: n, now: n.anchor ? prose.slice(n.anchor.from, n.anchor.to).trim() : '', replies: opts.replies(n) }))
     if (changed.length === 0) return
     opts.onRevisiting(changed.map((r) => r.note.id))

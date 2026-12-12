@@ -631,6 +631,33 @@ A writing tool where AI critiques and questions but never writes.
   shows: `editor/conflicts.ts` draws the two versions, the writer's on the
   accent at half strength and the branch's on the wash, under Keep yours, Keep theirs, and Keep both; Commit refuses while
   one remains), Take theirs, or Keep mine (the next commit replaces theirs).
+  The PR's review comes in too (`fetchReview` in `lib/github.ts`: one
+  `gh api graphql` call, read only; `pullReview` in App, when the file's
+  editor mounts and whenever the window regains focus). Each comment
+  arrives once (`PrFile.seen`); comments by the PR's author or a bot, on
+  another file, or on lines the PR removed are left out. Review summaries
+  and the PR's conversation are big-picture feedback; each line comment
+  is sorted by the model (`sortReview` in `packages/ai/src/review.ts`,
+  which returns only ids and kinds) as `shape`, `clarity`, or `copy`.
+  A reviewer's big-picture feedback becomes their person's pass
+  (`ShapePass.source.github`: their avatar where the score dots go),
+  split by `splitFeedback` like pasted feedback, and their later
+  big-picture comments join that pass; a first pass not yet asked
+  becomes the first reviewer's. The rest are notes at Line
+  (`Note.by`: login, avatar, the comment's URL, its replies on GitHub),
+  anchored by the words the comment was left on (the end of its diff
+  hunk, `commentedText`) near its line, never by a model quote; a thread
+  resolved on GitHub arrives done. They look like a person's, not the
+  reader's: the reviewer's avatar on the pin, an `@handle` tag with the
+  avatar in the bubble, a solid ink underline (`mn-by`), the replies on
+  GitHub under the comment, and a GitHub link. Done, Reopen and a thread
+  with Stet work as on the reader's notes (`contextText` tells Stet the
+  comment is the reviewer's, to work as they meant it). Done here never
+  resolves anything on GitHub. The reader hears these as earlier notes
+  marked with the reviewer (`PriorNote.by`) so it does not repeat them;
+  they never count against its budget and are never revisited unasked.
+  Without a model, line comments all stay notes and each big-picture
+  comment is one point.
   On launch, until the writer has opened or saved a draft of their own
   (Open Recent holds something other than the sample, which never joins
   it: `isSample`), `Welcome.tsx` fills the window; Help ▸ Show welcome

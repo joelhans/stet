@@ -38,6 +38,8 @@ import {
   proposePlan,
   type Plan,
   splitFeedback,
+  sortReview,
+  type ReviewSort,
   compareDrafts,
   type Yardstick,
   type Rewrite,
@@ -67,7 +69,7 @@ import { preambleEnd } from './editor/preamble.js'
 import { DraftPane } from './lib/DraftPane.js'
 import { briefKey, currentPoint, DEFAULT_DEPTH, fileKey, loadSession, newPass, passTarget, pieceKey, readKey, reanchor, saveSession, TALK_KEY, type ShapePass } from './lib/sessionStore.js'
 import { fileNameOf, forgetRecent, loadRecent, rememberRecent, shortDir, type RecentFile } from './lib/recentStore.js'
-import { commitFile, fetchFile, type PrFile, type PullRequest } from './lib/github.js'
+import { commitFile, fetchFile, fetchReview, type PrFile, type PullRequest, type ReviewThread } from './lib/github.js'
 import { loadPrFile, savePrFile, workingCopyPath } from './lib/prStore.js'
 import { CommitDialog, OpenPrDialog } from './lib/PullRequestDialogs.js'
 import { Dialog, Footer, Muted, primary } from './lib/Dialog.js'
@@ -94,6 +96,9 @@ const IDLE_MS_OFFLINE = 1500
 const IDLE_MS_AI = 4000
 /** Words of prose before the model reads: under this there is no piece yet to say what it is for. */
 const READ_MIN_WORDS = 150
+
+/** A reviewer as their note keeps them: who, their picture, the comment on GitHub, and what was said under it there. */
+const byOf = (t: ReviewThread): NonNullable<Note['by']> => ({ login: t.login, avatar: t.avatar, url: t.url, ...(t.replies.length ? { replies: t.replies } : {}) })
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -364,7 +369,10 @@ export function App() {
     const onFocus = () => {
       void checkDisk(path)
       const pr = latest.current.prFile
-      if (pr) void checkPr(path, pr)
+      if (pr) {
+        void checkPr(path, pr)
+        void pullReviewRef.current()
+      }
     }
     window.addEventListener('focus', onFocus)
     return () => {
@@ -536,6 +544,104 @@ export function App() {
     return done.commitUrl
   }
 
+  /**
+   * Bring the PR's review comments into Stet, each once (`PrFile.seen`):
+   * big-picture feedback (review summaries, the PR's conversation, and the
+   * line comments the model sorts as Shape) joins its reviewer's pass,
+   * split into points the way pasted feedback is; the other line comments
+   * become notes at Line on the line they were left on, with the
+   * reviewer's face. Replies on GitHub follow onto notes already here. A
+   * thread resolved on GitHub arrives done. Read only: nothing is written
+   * to the pull request, and Done here does not resolve anything there.
+   */
+  const reviewing = useRef<string | null>(null)
+  async function pullReview() {
+    const pr = latest.current.prFile
+    const path = latest.current.file
+    if (!pr || !platform.commands || reviewing.current === path) return
+    reviewing.current = path
+    try {
+      const review = await fetchReview(platform.commands, pr)
+      const seen = new Set(latest.current.prFile?.seen ?? [])
+      const threads = review.threads.filter((t) => !seen.has(t.id))
+      const summaries = review.summaries.filter((c) => !seen.has(c.id))
+      const c = latest.current.client
+      const brief = latest.current.hasBrief ? latest.current.brief : null
+      // Without a model nothing is sorted: line comments stay on their lines, the rest is a point each.
+      const sorted: Record<string, ReviewSort> = c && threads.length ? await sortReview(c, { comments: threads, brief }) : {}
+      const big = new Map<string, { avatar: string; parts: string[] }>()
+      const add = (login: string, avatar: string, part: string) => {
+        const r = big.get(login) ?? { avatar, parts: [] }
+        r.parts.push(part)
+        big.set(login, r)
+      }
+      for (const s of summaries) add(s.login, s.avatar, s.body)
+      for (const t of threads) if (sorted[t.id] === 'shape') add(t.login, t.avatar, `On "${t.quote}": ${t.body}`)
+      const doc = () => view.current?.state.doc.toString() ?? ''
+      const split = await Promise.all(
+        [...big].map(async ([login, r]) => {
+          const feedback = r.parts.join('\n\n')
+          const points = c ? (await splitFeedback(c, { name: login, feedback, doc: proseOf(doc()), brief })).points : r.parts.map((text) => ({ text, quotes: [] }))
+          return { login, avatar: r.avatar, feedback, points }
+        }),
+      )
+      const v = view.current
+      if (!v || latest.current.file !== path) return
+      // Notes: replies on GitHub follow onto the ones already here; new line comments join, anchored by the words they were left on.
+      const byId = new Map(review.threads.map((t) => [t.id, t]))
+      const now = v.state.field(notesField).notes
+      const text = v.state.doc
+      const fresh = threads
+        .filter((t) => sorted[t.id] !== 'shape' && !now.some((n) => n.id === t.id))
+        .map((t): Note => {
+          const hint = t.line && t.line <= text.lines ? text.line(t.line).from : 0
+          const anchor = findQuote(text.toString(), t.quote, hint)
+          return { id: t.id, kind: sorted[t.id] === 'copy' ? 'copy' : 'clarity', severity: 'low', quote: t.quote, body: t.body, anchor, status: anchor ? (t.resolved ? 'dismissed' : 'open') : 'stale', by: byOf(t) }
+        })
+      const followed = now.map((n) => {
+        const t = n.by && byId.get(n.id)
+        return t && JSON.stringify(t.replies) !== JSON.stringify(n.by!.replies ?? []) ? { ...n, by: byOf(t) } : n
+      })
+      if (fresh.length || followed.some((n, i) => n !== now[i])) v.dispatch({ effects: setNotes.of([...followed, ...fresh]) })
+      // Passes: a reviewer's later big-picture comments join their pass; a first pass not yet asked becomes the first reviewer's.
+      if (split.length) {
+        let all = latest.current.passes
+        let pick: string | null = null
+        for (const r of split) {
+          const points = anchorSpots(doc(), pointsFromLetter(r.points))
+          const theirs = all.find((p) => p.source?.github?.login === r.login)
+          if (theirs) {
+            all = all.map((p) =>
+              p === theirs ? { ...p, source: { ...p.source!, feedback: `${p.source!.feedback}\n\n${r.feedback}` }, points: [...p.points, ...points.filter((x) => !p.points.some((y) => y.id === x.id))] } : p,
+            )
+            continue
+          }
+          const waiting = all.find((p) => p.id === latest.current.activePass && p.unasked)
+          const base = waiting ?? newPass('')
+          const pass: ShapePass = { id: base.id, createdAt: base.createdAt, focus: '', source: { name: r.login, feedback: r.feedback, github: { login: r.login, avatar: r.avatar } }, points }
+          all = waiting ? all.map((p) => (p.id === pass.id ? pass : p)) : [...all, pass]
+          if (waiting) pick = pass.id
+        }
+        setPasses(all)
+        latest.current.passes = all
+        if (pick) selectPass(pick)
+      }
+      const current = latest.current.prFile
+      if (current && (threads.length || summaries.length)) {
+        const next = { ...current, seen: [...seen, ...threads.map((t) => t.id), ...summaries.map((s) => s.id)] }
+        await savePrFile(path, next)
+        setPrFile(next)
+        latest.current.prFile = next
+      }
+    } catch (e) {
+      console.error('could not pull the review', e)
+    } finally {
+      if (reviewing.current === path) reviewing.current = null
+    }
+  }
+  const pullReviewRef = useRef(pullReview)
+  pullReviewRef.current = pullReview
+
   // First critique once settings are in; the loop exists as soon as the editor mounted.
   useEffect(() => {
     if (booted) void loop.current?.runNow()
@@ -631,6 +737,7 @@ export function App() {
     movedRef.current = false
     checkMoved()
     if (latest.current.settings) void loop.current.runNow()
+    if (latest.current.prFile) void pullReviewRef.current()
   }, [])
 
   // Notes, dismissals and conversations are written a moment after they change,

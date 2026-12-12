@@ -138,7 +138,8 @@ is the writer's to read, not the model's to apply.
 - **Talk it through**: a conversation that ends in a plan of passes.
   Planned in `plan-talk-it-through.md`.
 - **GitHub peer review, sorted by step.** Review summaries become a
-  person's pass; line comments become anchored notes at Line.
+  person's pass; line comments become anchored notes at Line. Built
+  Nov 29 (see `feature-requests.md`).
 - **A path through the passes** (Joel): after a first read, Stet proposes
   an ordered list of pass focuses ("first X, then Y, end with Z, then
   Line"), which the writer accepts, edits, or reorders. Easier now that
