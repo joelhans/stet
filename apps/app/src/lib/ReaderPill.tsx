@@ -71,7 +71,7 @@ export function ReaderPill(p: ReaderPillProps) {
   const publishable = p.lineRead && !p.reading && !p.error && open.length === 0
   /** Where the writer is in the pass's points, or what it waits on. */
   const where = p.planning ? (
-    <span>{p.planning === 'talk' ? 'Talking it through' : 'The plan'}</span>
+    <span>{p.planning === 'talk' ? 'Talking with Stet' : 'The plan'}</span>
   ) : pass.unasked && p.rewriting !== null ? (
     <span>Rewriting</span>
   ) : pass.unasked ? (

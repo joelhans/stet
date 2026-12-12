@@ -351,20 +351,29 @@ A writing tool where AI critiques and questions but never writes.
   title opens the pass picker, which only switches passes (picking one
   puts its letter on screen and the next read uses its focus; nothing is
   read just for picking): the passes with work left first; the passes a
-  talk planned together under "Planned in your talk" with Open the talk
-  (the plan face, which leads with the plan's reasons and folds the talk
-  above it), or one "Talk it through · N messages" row for a talk that
-  planned nothing yet; other finished passes, folded under "N finished"
+  conversation planned together under "Planned in your conversation"
+  with Open the conversation (the plan face, which leads with the plan's
+  reasons and folds the conversation above it), or one "Conversation with
+  Stet · N messages" row for one that planned nothing yet; other finished passes, folded under "N finished"
   once there are three; New pass…; and Earlier drafts, one row each that
   unfolds to its passes, read only. The ⋯ in the corner holds what to do
   now: Read the letter, Skip this point for now and Mark done (or Reopen)
   while on a point, then Compare with Draft N, Start draft N…, and Start
   over….
-  "New pass" has three tabs. From Stet asks "What do you want from this
-  pass?" with a few starter chips written by the app (`FOCUS_STARTERS`)
-  and reads. From someone else takes a name and their feedback pasted
-  whole, and Stet splits it into points in their order, each with the
-  passages it bears on (`splitFeedback` in `packages/ai/src/feedback.ts`,
+  "New pass" is one box, with no modes to pick (`docs/plan-one-box.md`):
+  "What do you want from this pass?" over a reply box ("Ask for a read,
+  paste feedback, or think out loud…"), a few starter chips written by
+  the app (`FOCUS_STARTERS`) that read at once, and Editorial read, which
+  is what sending nothing does. Anything typed goes to Stet as a turn of
+  the draft's one conversation (below), and the turn says what Stet made
+  of it: a message that only asks for a read (`DiscussionMessage.read`)
+  reads for the writer's words at once; one that pastes someone's
+  feedback (`DiscussionMessage.feedback`: whose, and their words from
+  where they start in the message, so the writer's own line stays out)
+  names what they asked for and offers two replies, Go through them one
+  at a time and Talk them over first ("Go through Wendy's points" stays
+  offered until her pass exists). Going through them splits it into
+  points in their order, each with the passages it bears on (`splitFeedback` in `packages/ai/src/feedback.ts`,
   `startReview` in App; at most `MAX_FEEDBACK_POINTS`); it does not judge
   the feedback or add its own, and drops a point that hands over wording
   nobody wrote. That is a person's pass (`ShapePass.source`): its letter
@@ -373,13 +382,12 @@ A writing tool where AI critiques and questions but never writes.
   pill reads "Dana · Point 1 of 4"), the model never reads for it, and
   Stet works its points as the person meant them (`PointSubject.from`).
   A person's pass is Shape only.
-  The third tab, Talk it through (also in the pass menu, so it works
-  before a brief), turns the card to a conversation about the draft
-  before any pass (`talkTurn` in `packages/ai/src/talk.ts`, `talk` in
+  Anything else is that conversation (also in the pass menu, so it works
+  before a brief; the card and pill read "Talking with Stet") (`talkTurn` in `packages/ai/src/talk.ts`, `talk` in
   App; one per draft, `TALK_KEY` in `Session.discussions`): the writer
   pastes notes or thinks out loud, and replies run as long as the question
   needs, laying out options with their costs. When Stet judges it settled
-  it asks (`ready`), and Plan the passes waits under its reply as a gray chip the writer can send; typing keeps talking. A read finishing never turns the card away from the talk, and the New pass tab goes back to a talk under way rather than starting another. `proposePlan` returns
+  it asks (`ready`), and Plan the passes waits under its reply as a gray chip the writer can send; typing keeps talking. A read finishing never turns the card away from the talk, and a new message from New pass joins the draft's one conversation rather than starting another. `proposePlan` returns
   a `Plan` on its reply (`DiscussionMessage.plan`): why this order, at
   most `MAX_PLAN_PASSES` (3) passes of at most `MAX_POINTS` points with
   their verbatim passages, one sentence per part of the brief the talk

@@ -1017,6 +1017,11 @@ export function App() {
       setDiscussions((d) => ({ ...d, [TALK_KEY]: thread }))
       latest.current.discussions = { ...latest.current.discussions, [TALK_KEY]: thread }
       if (reply.plan) setCardFace('plan')
+      // The message only asked for a read: read for the writer's own words, as a chip would.
+      if (reply.read && text.trim()) {
+        startPass(text.trim())
+        setCardFace('letter')
+      }
       if (reply.suggestLookup) void lookUp(TALK_KEY, null, reply.suggestLookup)
     } catch (e) {
       if (!controller.signal.aborted) setDiscussErrors((errs) => ({ ...errs, [TALK_KEY]: errorText(e) }))

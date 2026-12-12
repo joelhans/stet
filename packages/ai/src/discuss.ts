@@ -28,6 +28,10 @@ export interface DiscussionMessage {
   ready?: boolean
   /** On a reader message in a talk: the plan it proposed (talk.ts). */
   plan?: Plan
+  /** On a reader message in a talk: the writer's message only asked for a read, and the app read for it. */
+  read?: boolean
+  /** On a reader message in a talk: the writer's message pasted someone's feedback (whose, and their words); the card offers to go through it one point at a time. */
+  feedback?: { name: string; text: string }
 }
 
 /** A plan as the reader hears it again in a later turn. */
@@ -134,7 +138,11 @@ export const turnText = (m: DiscussionMessage): string =>
           ? `${m.text}\n(Looking this up: ${m.suggestLookup})`
           : m.plan
             ? `${m.text}\n(Proposed this plan)\n${planText(m.plan)}`
-            : m.text
+            : m.read
+              ? `${m.text}\n(Started that read)`
+              : m.feedback
+                ? `${m.text}\n(Offered to go through ${m.feedback.name}'s feedback one point at a time)`
+                : m.text
 
 /**
  * One turn of a conversation about the draft, either about one note or
