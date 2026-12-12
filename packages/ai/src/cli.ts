@@ -125,6 +125,29 @@ export async function checkLogin(runner: CommandRunner, program: 'claude' | 'cod
   return { version, ...parseLoginStatus(res) }
 }
 
+/** How far ahead of a login's end Stet starts warning. Claude's own warning starts at ten days, too early to be news. */
+export const LOGIN_WARN_DAYS = 3
+
+/**
+ * What to tell the writer about a login before a read fails on it: signed
+ * out already, or a Claude login ending within `LOGIN_WARN_DAYS`, with the
+ * one command that renews it. Null when there is nothing to say.
+ */
+export function loginWarning(program: 'claude' | 'codex', login: CliLogin, now: Date): string | null {
+  const name = program === 'claude' ? 'Claude Code' : 'Codex'
+  const fix = `Run \`${LOGIN[program]}\` in a terminal`
+  if (login.signedIn === false) return `You're signed out of ${name}, so Stet can't read. ${fix} to sign back in.`
+  if (!login.expiresAt) return null
+  const ends = new Date(login.expiresAt)
+  if (Number.isNaN(ends.getTime())) return null
+  // Whole calendar days in the writer's own time zone, so "tomorrow" means tomorrow.
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const days = Math.round((day(ends) - day(now)) / 86_400_000)
+  if (ends <= now || days > LOGIN_WARN_DAYS) return null
+  const when = days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`
+  return `Your ${name} login ends ${when}. ${fix} to renew it before a read fails.`
+}
+
 export function parseLoginStatus(res: CommandResult): Pick<CliLogin, 'signedIn' | 'expiresAt'> {
   const said = `${res.stdout}\n${res.stderr}`
   // A version from before the status command: it can still read, it just cannot say.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkLogin, cliTrouble, createClaudeCliClient, createCodexCliClient, failureLabel, renderInput, SIGNED_OUT, USAGE_LIMIT, type CommandRequest, type CommandResult, type CommandRunner } from './cli.js'
+import { checkLogin, cliTrouble, loginWarning, createClaudeCliClient, createCodexCliClient, failureLabel, renderInput, SIGNED_OUT, USAGE_LIMIT, type CommandRequest, type CommandResult, type CommandRunner } from './cli.js'
 
 const schema = { name: 'notes', schema: { type: 'object', required: ['notes'], properties: { notes: { type: 'array' } } } }
 
@@ -116,6 +116,28 @@ describe('checkLogin', () => {
     expect(await checkLogin(runner('codex-cli 0.80.0', { code: 1, stderr: 'Not logged in' }), 'codex')).toMatchObject({ signedIn: false })
     // A version from before the status command can still read; Stet just cannot tell.
     expect(await checkLogin(runner('1.0.0', { code: 1, stderr: "error: unknown command 'auth'" }), 'claude')).toMatchObject({ signedIn: null })
+  })
+})
+
+describe('loginWarning', () => {
+  // 3pm local on Dec 12; the day counts are calendar days in the writer's time zone, not 24-hour blocks.
+  const now = new Date(2026, 11, 12, 15, 0)
+  const at = (d: number, h: number) => ({ version: '2.1.320', signedIn: true, expiresAt: new Date(2026, 11, d, h).toISOString() })
+  it('warns within three calendar days of a claude login ending, naming the day and the command', () => {
+    expect(loginWarning('claude', at(12, 23), now)).toBe('Your Claude Code login ends today. Run `claude auth login` in a terminal to renew it before a read fails.')
+    // Under 24 hours away but past midnight: tomorrow, not today.
+    expect(loginWarning('claude', at(13, 9), now)).toMatch(/ends tomorrow\./)
+    expect(loginWarning('claude', at(15, 9), now)).toMatch(/ends in 3 days\./)
+    expect(loginWarning('claude', at(16, 9), now)).toBeNull()
+    // Already past: the read itself says Sign in again, and `claude auth status` reports signed out.
+    expect(loginWarning('claude', at(12, 9), now)).toBeNull()
+  })
+  it('says a signed-out CLI cannot read, and stays quiet when it cannot tell', () => {
+    expect(loginWarning('codex', { version: '0.80.0', signedIn: false, expiresAt: null }, now)).toBe(
+      "You're signed out of Codex, so Stet can't read. Run `codex login` in a terminal to sign back in.",
+    )
+    expect(loginWarning('codex', { version: '0.80.0', signedIn: true, expiresAt: null }, now)).toBeNull()
+    expect(loginWarning('claude', { version: '1.0.0', signedIn: null, expiresAt: null }, now)).toBeNull()
   })
 })
 

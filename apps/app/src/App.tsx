@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EditorView } from '@codemirror/view'
 import type { StateEffect } from '@codemirror/state'
 import { openSearchPanel } from '@codemirror/search'
-import { Columns2, GitPullRequest, Settings as SettingsIcon } from 'lucide-react'
+import { AlertCircle, Columns2, GitPullRequest, Settings as SettingsIcon } from 'lucide-react'
 import {
   composeCritics,
   answerBrief,
@@ -27,6 +27,9 @@ import {
   aiCritic,
   createClaudeCliClient,
   createCodexCliClient,
+  checkLogin,
+  loginWarning,
+  PROVIDERS,
   failureLabel,
   clonePath,
   hasResearchSources,
@@ -130,6 +133,9 @@ export function App() {
   const diskText = useRef<string | null>(null)
   /** Text on disk that differs from unsaved edits here, until the writer picks one. */
   const [onDisk, setOnDisk] = useState<string | null>(null)
+  /** A warning about the CLI's login (ending soon, or ended), and the one the writer dismissed. */
+  const [loginBar, setLoginBar] = useState<string | null>(null)
+  const [loginDismissed, setLoginDismissed] = useState<string | null>(null)
   /** The bar about a newer Stet: a check the writer asked for, an update ready to install, or how a check ended. */
   const [updateBar, setUpdateBar] = useState<
     { kind: 'checking' } | { kind: 'ready'; update: AppUpdate } | { kind: 'latest' } | { kind: 'failed'; error: string } | null
@@ -1597,6 +1603,35 @@ export function App() {
     })
   }, [])
 
+  // The CLI's login is looked at (no model call) on launch, every few hours,
+  // and when the window comes back, so a login about to end, or already
+  // ended, is a bar over the draft before a read fails on it, and the bar
+  // goes once the writer has signed in again in a terminal. Dismissing hides
+  // that message; the next day's ("tomorrow" for "in 2 days") shows again.
+  const provider = settings?.provider
+  useEffect(() => {
+    const program = PROVIDERS.find((p) => p.id === provider)?.program
+    const commands = platform.commands
+    if (!program || !commands) return setLoginBar(null)
+    let last = 0
+    const run = () => {
+      if (Date.now() - last < 60_000) return
+      last = Date.now()
+      void checkLogin(commands, program).then(
+        (login) => setLoginBar(login.version ? loginWarning(program, login, new Date()) : null),
+        () => {},
+      )
+    }
+    run()
+    const again = setInterval(run, 6 * 60 * 60 * 1000)
+    window.addEventListener('focus', run)
+    return () => {
+      clearInterval(again)
+      window.removeEventListener('focus', run)
+    }
+  }, [provider])
+  const shownLoginBar = loginBar !== null && loginBar !== loginDismissed ? loginBar : null
+
   // A newer Stet is looked for quietly a few seconds after launch and twice a
   // day after that; a check that fails (offline, no release yet) says nothing.
   useEffect(() => {
@@ -2035,8 +2070,25 @@ export function App() {
 
       <main className="grid min-h-0">
         <div className="grid min-h-0 grid-rows-[auto_1fr]">
-          {(prNewer !== null || prMerged !== null || onDisk !== null || updateBar !== null) && (
+          {(prNewer !== null || prMerged !== null || onDisk !== null || updateBar !== null || shownLoginBar !== null) && (
             <div>
+              {shownLoginBar !== null && (
+                <div className="flex items-center gap-2.5 border-b border-line bg-caution/10 px-3.5 py-1.5 text-[13px]" role="status">
+                  <AlertCircle size={14} strokeWidth={2} className="shrink-0 text-caution" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate" title={shownLoginBar}>
+                    {shownLoginBar.split(/(`[^`]+`)/).map((part, i) =>
+                      part.startsWith('`') ? (
+                        <code key={i} className="rounded bg-panel px-1 text-[12px]">
+                          {part.slice(1, -1)}
+                        </code>
+                      ) : (
+                        part
+                      ),
+                    )}
+                  </span>
+                  <button onClick={() => setLoginDismissed(shownLoginBar)}>OK</button>
+                </div>
+              )}
               {updateBar !== null && (
                 <div
                   className="flex items-center gap-2.5 border-b border-line bg-accent-soft px-3.5 py-1.5 text-[13px]"

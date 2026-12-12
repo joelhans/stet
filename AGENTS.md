@@ -253,6 +253,12 @@ A writing tool where AI critiques and questions but never writes.
   welcome screen, the first-run screen again). On Windows
   and Linux Settings and Quit sit in File and Check for updates… and About Stet
   (with the version, passed in since only macOS fills it) in Help.
+  The chosen CLI's login is looked at on launch, every six hours, and
+  when the window comes back (`checkLogin`, no model call); a bar over
+  the draft, in the caution color, says when a Claude login ends within
+  three days or either CLI is signed out, with the one command that fixes
+  it (`loginWarning` in `packages/ai/src/cli.ts`). OK hides that message
+  until it changes, and signing in again in a terminal clears it.
   Stet updates itself (`tauri-plugin-updater`, `platform.checkForUpdate`):
   a few seconds after launch and twice a day it quietly looks for a newer
   release (`latest.json` on GitHub's latest release, signed with the
