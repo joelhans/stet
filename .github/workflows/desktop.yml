@@ -12,8 +12,8 @@
 # Release (release.yml) starts the builds by hand with a `tag` input, from
 # main's copy of this file, so a fix here applies to an existing tag too.
 #
-# Builds are unsigned. On macOS, open an unsigned app the first time with
-# right-click → Open, or `xattr -dr com.apple.quarantine Stet.app`.
+# The macOS build is signed and notarized when the Apple secrets are set
+# (see the step before tauri-action); Windows and Linux builds are unsigned.
 name: Desktop
 
 on:
@@ -77,6 +77,40 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
       - run: pnpm install --frozen-lockfile
+      # Sign the macOS app with the Developer ID certificate and notarize it
+      # with an App Store Connect API key, so it opens without a Gatekeeper
+      # warning. Tauri takes the identity from the certificate. A secret that
+      # is not set reaches the job as an empty string, which Tauri would read
+      # as set, so only the secrets that exist go into the environment.
+      # Without a certificate the build stays unsigned; with one, notarizing
+      # is required, since Tauri would otherwise skip it with a warning and
+      # ship an app Gatekeeper still blocks.
+      - if: matrix.platform == 'macos-latest'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+        run: |
+          if [ -z "$APPLE_CERTIFICATE" ]; then
+            echo "::warning::No APPLE_CERTIFICATE secret, so the macOS build is unsigned."
+            exit 0
+          fi
+          for name in APPLE_CERTIFICATE_PASSWORD APPLE_API_KEY APPLE_API_ISSUER APPLE_API_PRIVATE_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::APPLE_CERTIFICATE is set but $name is not; a signed app must also be notarized."
+              exit 1
+            fi
+          done
+          key="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY.p8"
+          printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$key"
+          {
+            for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_API_KEY APPLE_API_ISSUER; do
+              printf '%s<<STET_EOF\n%s\nSTET_EOF\n' "$name" "$(printf '%s' "${!name}" | tr -d '\r\n')"
+            done
+            echo "APPLE_API_KEY_PATH=$key"
+          } >> "$GITHUB_ENV"
       # The updater key signs each installer's update bundle, and tauri-action
       # adds every platform to the release's latest.json, which installed
       # copies read from /releases/latest. A release is never a pre-release:

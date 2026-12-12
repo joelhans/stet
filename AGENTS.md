@@ -699,7 +699,13 @@ app as it is. Fix bugs and hiccups; build features when Joel asks for them.
   first so the jobs do not each make their own) to publish by hand.
   The builds sign each update bundle with the `TAURI_SIGNING_PRIVATE_KEY`
   secret (and its password) and add it to the release's `latest.json`;
-  without the secret the builds fail. Never mark a release a
+  without the secret the builds fail. The macOS build is signed with
+  the Developer ID certificate (`APPLE_CERTIFICATE`, base64 of the
+  `.p12`, and `APPLE_CERTIFICATE_PASSWORD`) and notarized with an App
+  Store Connect API key (`APPLE_API_KEY`, the key ID;
+  `APPLE_API_ISSUER`; `APPLE_API_PRIVATE_KEY`, the `.p8` text); without
+  the certificate it builds unsigned, and with the certificate but not
+  the key the build fails. Never mark a release a
   pre-release: installed copies find updates through `/releases/latest`,
   which skips pre-releases and drafts, so an update reaches them only once
   its draft is published. Losing the updater key strands every installed
