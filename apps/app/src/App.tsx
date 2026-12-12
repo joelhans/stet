@@ -2096,7 +2096,17 @@ export function App() {
                 >
                   <span className="min-w-0 flex-1 truncate" title={updateBar.kind === 'failed' ? updateBar.error : undefined}>
                     {updateBar.kind === 'checking' && 'Checking for updates…'}
-                    {updateBar.kind === 'ready' && `Stet ${updateBar.update.version} is ready. It goes in when Stet restarts.`}
+                    {updateBar.kind === 'ready' && (
+                      <>
+                        Stet {updateBar.update.version} is ready.{' '}
+                        <button
+                          className="border-0 bg-transparent p-0 text-accent-deep underline underline-offset-2 hover:border-0 hover:text-fg"
+                          onClick={() => void platform.openURL(`https://github.com/joelhans/stet/releases/tag/v${updateBar.update.version}`)}
+                        >
+                          What's new
+                        </button>
+                      </>
+                    )}
                     {updateBar.kind === 'latest' && 'You have the newest Stet.'}
                     {updateBar.kind === 'failed' && `Could not update Stet: ${updateBar.error}`}
                   </span>

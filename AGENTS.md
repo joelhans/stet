@@ -263,7 +263,8 @@ A writing tool where AI critiques and questions but never writes.
   a few seconds after launch and twice a day it quietly looks for a newer
   release (`latest.json` on GitHub's latest release, signed with the
   updater key whose public half is in `tauri.conf.json`) and downloads it;
-  a bar over the draft then says "Stet 0.7.0 is ready" with Restart and
+  a bar over the draft then says "Stet 0.7.0 is ready" with What's new
+  (the release's page on GitHub, in the browser), Restart and
   Later. Restart asks about unsaved edits like Quit, writes the session,
   installs, and relaunches (`installUpdate` in App). A quiet check that
   fails says nothing; Check for updates… says how it went. Quit (⌘Q) is Stet's own item that closes the window, and closing it
