@@ -192,8 +192,37 @@
       transform: scale(1);
     }
   }
+  /* A note closing in its open card: the card washes mint and its check pops in, then the bubble closes. */
+  .stet-close-land {
+    animation: stet-close-wash 700ms ease-out;
+  }
+  .stet-close-land svg.text-done {
+    animation: stet-close-check 450ms ease-out;
+  }
+  @keyframes stet-close-wash {
+    0%,
+    40% {
+      background: var(--color-done-soft);
+    }
+    100% {
+      background: transparent;
+    }
+  }
+  @keyframes stet-close-check {
+    0% {
+      transform: scale(0.3);
+    }
+    60% {
+      transform: scale(1.6);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
-    .stet-dot-fill {
+    .stet-dot-fill,
+    .stet-close-land,
+    .stet-close-land svg.text-done {
       animation: none;
     }
     .stet-dots-reading > span {

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { isClosed, type Note } from '@stet/core'
 import type { DiscussionMessage } from '@stet/ai'
 import { Check } from 'lucide-react'
@@ -115,11 +115,32 @@ function NoteReplies({ note, ctx, aside }: { note: Note; ctx: NoteContext; aside
   )
 }
 
-/** A note inside a bubble beside its line: no jump (it is already there), Done or Reopen as a text button. */
+/** How long a note's close takes to land in its card (the check popping in, the mint wash) before its bubble closes. */
+export const CLOSE_LANDS_MS = 700
+
+/**
+ * A note inside a bubble beside its line: no jump (it is already there), Done or Reopen. Done is a button with a
+ * check, mint once the writer has changed the words the note is about, since that is when closing it is earned.
+ * When the note closes while its card is open (Done, or Stet marking it done in the thread), the check pops in
+ * and the card washes mint for a moment, so finishing a note feels like something happened.
+ */
 export function NoteSection({ note, ctx, first }: { note: Note; ctx: NoteContext; first: boolean }) {
   const closed = isClosed(note)
+  const wasClosed = useRef(closed)
+  const [landing, setLanding] = useState(false)
+  useEffect(() => {
+    const justClosed = closed && !wasClosed.current
+    wasClosed.current = closed
+    if (!justClosed) return
+    setLanding(true)
+    const t = setTimeout(() => setLanding(false), CLOSE_LANDS_MS)
+    return () => clearTimeout(t)
+  }, [closed])
+  const earned = !closed && ctx.editedIds.has(note.id)
   return (
-    <section className={`min-w-0 px-3.5 pt-2.5 ${closed ? 'text-muted' : ''} ${first ? '' : 'border-t border-t-line'}`}>
+    <section
+      className={`min-w-0 px-3.5 pt-2.5 ${closed ? 'text-muted' : ''} ${landing ? 'stet-close-land' : ''} ${first ? '' : 'border-t border-t-line'}`}
+    >
       <div className="pr-5 break-words">
         <NoteBadge note={note} />
         <NoteQuote note={note} ctx={ctx} />
@@ -129,12 +150,26 @@ export function NoteSection({ note, ctx, first }: { note: Note; ctx: NoteContext
         note={note}
         ctx={ctx}
         aside={
-          <button
-            className="mb-2 border-0 bg-transparent px-0 py-0 text-[11px] text-muted hover:border-0 hover:text-fg"
-            onClick={() => (closed ? ctx.onReopen(note) : ctx.onDone(note))}
-          >
-            {closed ? 'Reopen' : 'Done'}
-          </button>
+          closed ? (
+            <button
+              className="mb-2 border-0 bg-transparent px-0 py-0 text-[11px] text-muted hover:border-0 hover:text-fg"
+              onClick={() => ctx.onReopen(note)}
+            >
+              Reopen
+            </button>
+          ) : (
+            <button
+              className={`mb-2 ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] ${
+                earned
+                  ? 'border-done bg-done-soft text-done hover:border-done hover:bg-done hover:text-white'
+                  : 'border-line bg-transparent text-muted hover:border-done hover:bg-done-soft hover:text-done'
+              }`}
+              onClick={() => ctx.onDone(note)}
+              title={earned ? 'You changed this passage. Done closes the note; it stays here, muted.' : 'Close this note; it stays here, muted.'}
+            >
+              <Check size={11} strokeWidth={3} aria-hidden="true" /> Done
+            </button>
+          )
         }
       />
     </section>

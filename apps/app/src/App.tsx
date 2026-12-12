@@ -54,7 +54,7 @@ import { ReaderPill } from './lib/ReaderPill.js'
 import { type AskAbout, ShapeCard } from './lib/ShapeCard.js'
 import { NoteMargin, type LineBubble } from './lib/NoteBubble.js'
 import { CARD_DEFAULT, loadCardWidth, loadDraftWidth, loadMarginOpen, saveCardWidth, saveDraftWidth, saveMarginOpen } from './lib/marginStore.js'
-import type { NoteContext } from './lib/NoteCard.js'
+import { CLOSE_LANDS_MS, type NoteContext } from './lib/NoteCard.js'
 import { SettingsPage } from './lib/SettingsPage.js'
 import { Welcome } from './lib/Welcome.js'
 import { isSample, SAMPLE_BRIEF, SAMPLE_NAME, SAMPLE_TEXT, samplePath } from './lib/sample.js'
@@ -1513,10 +1513,14 @@ export function App() {
     onStopLookup: () => researchAbort.current?.abort(),
     onDone: (note) => {
       setNoteStatusTo(note, 'dismissed')
-      // The writer is through with this line: its bubble closes, unless another note on it is still open.
+      // The writer is through with this line: its bubble closes, unless another note on it is still open. It waits a
+      // moment so the check lands in the card first (`stet-close-land`), and stays if the writer opened another meanwhile.
       const v = view.current
       const line = v && notesByLine(v.state.field(notesField), v.state.doc).find((g) => g.notes.some((n) => n.id === note.id))
-      if (!line || line.notes.every(isClosed)) setSelectedId(null)
+      if (!line || line.notes.every(isClosed)) {
+        const ids = line?.notes.map((n) => n.id) ?? [note.id]
+        setTimeout(() => setSelectedId((id) => (id && ids.includes(id) ? null : id)), CLOSE_LANDS_MS)
+      }
     },
     onReopen: (note) => setNoteStatusTo(note, 'open'),
   }
