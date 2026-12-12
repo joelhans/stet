@@ -1337,6 +1337,14 @@ export function App() {
     latest.current.depth = DEFAULT_DEPTH
     view.current?.dispatch({ effects: [setNotes.of([]), setNotesDepth.of(DEFAULT_DEPTH), setNotesPass.of(first.id)] })
     void loop.current?.reread()
+    // The reviewers' comments were cleared with everything else; they are still on the PR, so pull them all again.
+    const pr = latest.current.prFile
+    if (pr?.seen?.length) {
+      const { seen: _cleared, ...next } = pr
+      latest.current.prFile = next
+      setPrFile(next)
+      void savePrFile(latest.current.file, next).then(() => pullReview())
+    }
   }
 
   /**

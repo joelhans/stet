@@ -657,7 +657,9 @@ A writing tool where AI critiques and questions but never writes.
   marked with the reviewer (`PriorNote.by`) so it does not repeat them;
   they never count against its budget and are never revisited unasked.
   Without a model, line comments all stay notes and each big-picture
-  comment is one point.
+  comment is one point. Start over and Reset this file clear `seen` and
+  pull the review again, so the comments come back as they are on the
+  PR; a new draft does not (they were about the draft set aside).
   On launch, until the writer has opened or saved a draft of their own
   (Open Recent holds something other than the sample, which never joins
   it: `isSample`), `Welcome.tsx` fills the window; Help ▸ Show welcome
