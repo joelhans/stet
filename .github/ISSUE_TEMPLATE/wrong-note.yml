@@ -58,5 +58,5 @@ body:
     id: version
     attributes:
       label: Stet version and model
-      description: On macOS, Stet ▸ About Stet; elsewhere, the version you downloaded. And whether you read with Claude Code or Codex.
+      description: Stet ▸ About Stet on macOS, Help ▸ About Stet on Windows and Linux. And whether you read with Claude Code or Codex.
       placeholder: 0.7.0, Claude Code

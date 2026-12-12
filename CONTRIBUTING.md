@@ -5,7 +5,7 @@ Stet is young, and the most useful thing you can send is a report from your own 
 ## Reports
 
 - **A note that was wrong or useless.** Use the [wrong note](https://github.com/joelhans/stet/issues/new?template=wrong-note.yml) form. Each one goes into `docs/wrong-notes.md`, and prompt changes are checked against that log, so these reports make the reader better for everyone.
-- **Something broken.** Use the [bug](https://github.com/joelhans/stet/issues/new?template=bug.yml) form, with the Stet version (Stet ▸ About Stet on macOS).
+- **Something broken.** Use the [bug](https://github.com/joelhans/stet/issues/new?template=bug.yml) form, with the Stet version from About Stet (in the Stet menu on macOS, in Help on Windows and Linux).
 - **An idea.** Use the [idea](https://github.com/joelhans/stet/issues/new?template=idea.yml) form, and start from the writing you were doing.
 
 Issues are public. Paste only as much of a draft as you're comfortable sharing.

@@ -7,6 +7,7 @@
  */
 import { Menu, MenuItem, Submenu, type MenuItemOptions, type PredefinedMenuItemOptions } from '@tauri-apps/api/menu'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { getVersion } from '@tauri-apps/api/app'
 import type { AppMenu, MenuActions, MenuState } from './index.js'
 
 const mac = navigator.userAgent.includes('Mac')
@@ -85,8 +86,23 @@ export function tauriMenu(): AppMenu {
     const update = item('Check for updates…', undefined, (a) => a.checkForUpdate())
     // The first-run screen again: which CLI is signed in, and the sample draft.
     const welcome = item('Show welcome screen', undefined, (a) => a.welcome())
-    // On macOS Check for updates sits in the app menu, under About.
-    const help = await Submenu.new({ text: 'Help', items: mac ? [welcome] : [welcome, update] })
+    // On macOS About and Check for updates sit in the app menu; elsewhere they end Help. The name and version are passed
+    // because only macOS fills them in itself, and the version is what a bug report asks for.
+    const about: PredefinedMenuItemOptions = {
+      text: 'About Stet',
+      item: {
+        About: {
+          name: 'Stet',
+          version: await getVersion(),
+          comments: 'A writing tool that reads and asks. It never writes.',
+          copyright: '© 2026 Joel Hans',
+          license: 'MIT',
+          website: 'https://github.com/joelhans/stet',
+          websiteLabel: 'github.com/joelhans/stet',
+        },
+      },
+    }
+    const help = await Submenu.new({ text: 'Help', items: mac ? [welcome] : [welcome, update, sep, about] })
     const menus: Submenu[] = [file, edit, view]
     if (mac) {
       const app = await Submenu.new({
