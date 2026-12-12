@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { DEPTHS, DEPTH_HINT, DEPTH_LABEL, isClosed, type Brief, type Depth, type Note } from '@stet/core'
 import { AlertCircle, Check, ChevronDown, ChevronRight, ChevronUp, MessageSquare, RotateCcw, X } from 'lucide-react'
 import { BriefLetter } from './BriefLetter.js'
@@ -91,6 +91,32 @@ export function ReaderPill(p: ReaderPillProps) {
   )
   const notesLabel = publishable ? <span className="text-fg">Ready to publish</span> : `${lined.length} ${lined.length === 1 ? 'note' : 'notes'}`
 
+  // The row never clips its own labels: when it runs out of room, Read again
+  // drops its label first (it keeps the icon, aria-label and tooltip), and
+  // takes it back only once the spacer has room for it, so it does not flicker.
+  const row = useRef<HTMLDivElement>(null)
+  const spacer = useRef<HTMLSpanElement>(null)
+  const label = useRef<HTMLSpanElement>(null)
+  const labelWidth = useRef(0)
+  const [rereadLabel, setRereadLabel] = useState(true)
+  useLayoutEffect(() => {
+    const r = row.current
+    if (!r) return
+    const fit = () => {
+      if (label.current) {
+        const clipped = r.scrollWidth > r.clientWidth || [...r.querySelectorAll<HTMLElement>('.truncate')].some((e) => e.scrollWidth > e.clientWidth)
+        if (clipped) {
+          labelWidth.current = label.current.getBoundingClientRect().width
+          setRereadLabel(false)
+        }
+      } else if (spacer.current && spacer.current.getBoundingClientRect().width >= labelWidth.current + 10) setRereadLabel(true)
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(r)
+    return () => observer.disconnect()
+  })
+
   return (
     <div
       className="absolute top-3 right-3 z-[3] flex max-h-[calc(100%-24px)] max-w-[calc(100%-24px)] flex-col rounded-xl border border-line bg-panel shadow-lg"
@@ -106,7 +132,7 @@ export function ReaderPill(p: ReaderPillProps) {
           onPointerDown={p.onResize}
         />
       )}
-      <div className="flex items-center gap-0.5 px-2 py-1 whitespace-nowrap">
+      <div className="flex items-center gap-0.5 px-2 py-1 whitespace-nowrap" ref={row}>
         <span className="inline-flex min-w-0 items-center" role="radiogroup" aria-label="Step">
           {DEPTHS.map((d, i) => (
             <span key={d} className={`inline-flex items-center ${d === 'shape' && p.depth === 'shape' ? 'min-w-0' : 'shrink-0'}`}>
@@ -152,7 +178,7 @@ export function ReaderPill(p: ReaderPillProps) {
             </span>
           ))}
         </span>
-        <span className="min-w-1 flex-1" />
+        <span className="min-w-1 flex-1" ref={spacer} />
         {/* Nothing reads a new draft until the writer compares or starts a pass. */}
         {p.rewriting === null && (
         <button
@@ -175,8 +201,7 @@ export function ReaderPill(p: ReaderPillProps) {
           ) : (
             <RotateCcw size={13} strokeWidth={2} className={p.reading ? 'animate-spin [animation-direction:reverse]' : ''} aria-hidden />
           )}
-          {/* A narrow dock (the earlier draft beside this one) keeps the icon; the label is in aria-label and the tooltip. */}
-          {p.width >= 400 && (p.reading ? 'Reading…' : p.error ? p.error.label : 'Read again')}
+          {rereadLabel && <span ref={label}>{p.reading ? 'Reading…' : p.error ? p.error.label : 'Read again'}</span>}
         </button>
         )}
         <button

@@ -6,12 +6,6 @@ judgment (those go in `wrong-notes.md`) and not new features (those go in
 
 <!-- Newest first. One paragraph each: what happened, what you expected. -->
 
-- **The dock cuts its own label.** On v0.5.2 at 1280 px, the dock's row
-  truncates "Point 1 of 1" beside the score dots to "Po…", and "All done"
-  to "All…".
-  Expected: the row fits the score and "Point N of M", or drops the
-  label before it clips it.
-
 - **Nothing warns before the Claude login ends.** `claude -p` prints its
   ten-day warning to stderr, which Stet drops on a run that succeeds. Once
   the login has ended, the pill reads "Sign in again" with the one step

@@ -228,7 +228,8 @@ A writing tool where AI critiques and questions but never writes.
   toggle the Shape card, also ⌘⇧L), at Line only the count of open
   anchored notes (the margin toggle, also ⌘⇧M; it
   reads "Hide notes" with an X while the margin is open; there is no other
-  feedback switch, pins and underlines are always drawn), and "Read again",
+  feedback switch, pins and underlines are always drawn), and "Read again"
+  (which drops to its icon whenever the row would otherwise clip a label),
   which reads "Read failed" in the warn color with the error on hover when
   the last read threw ("Sign in again" when the CLI's login ended and
   "Limit reached" when the plan's usage ran out, with the one step on hover:
