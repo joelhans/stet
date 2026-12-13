@@ -714,6 +714,10 @@ app as it is. Fix bugs and hiccups; build features when Joel asks for them.
   tags `v0.3.0`, creates the draft release, and starts the desktop builds
   on that tag; every build's installers land on that one draft (created
   first so the jobs do not each make their own) to publish by hand.
+  Joel writes every release's notes himself. An agent never writes or
+  edits a release's notes, title, or body; after starting a release it
+  gives Joel a barebones list of the commits since the last tag, under
+  "New" and "Changed", one plain line each, to write them from.
   The builds sign each update bundle with the `TAURI_SIGNING_PRIVATE_KEY`
   secret (and its password); without the secret the builds fail. One
   job after them, `updater-json`, writes the release's `latest.json`
