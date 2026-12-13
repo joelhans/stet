@@ -250,11 +250,11 @@ A writing tool where AI critiques and questions but never writes.
   command and shortcut is in the native menu bar
   (`platform/tauriMenu.ts`, built from the webview with Tauri's menu API
   and set once; App's `menuActions` are what each item calls, and
-  `platform.menu.update` enables Commit, Open PR on GitHub and Earlier
+  `platform.menu.update` enables Commit, Open PR on GitHub, Export Session… and Earlier
   Draft and fills Open Recent): Stet (About, Check for updates…,
   Settings… ⌘,, Hide, Quit),
   File (New ⌘N, Open… ⌘O, Open PR… ⌘⇧O, Open Recent, Save ⌘S, Commit to
-  Branch… ⌘⇧C, Open PR on GitHub, Close Window), Edit (Tauri's own
+  Branch… ⌘⇧C, Open PR on GitHub, Export Session…, Close Window), Edit (Tauri's own
   Undo, Redo, Cut, Copy, Paste, Select All, which the draft needs, and
   Find… ⌘F), View (Brief ⌘⇧B, Reader Card ⌘⇧L, Notes in Margin ⌘⇧M,
   Earlier Draft ⌘⇧D, Read Again ⌘R, Full Screen), Window, and Help (Show
@@ -525,6 +525,18 @@ A writing tool where AI critiques and questions but never writes.
   This file has "Reset this file…" for the open file: after asking once
   inline it forgets every draft, pass, note, and conversation (`startOver(true)`);
   the text as it stands becomes Draft 1 and the brief stays.
+  It also has "Record this session" (desktop only, off by default, kept per
+  file and applied at once; `lib/recorder.ts`): from then on every model call
+  is written with its exact request and the raw output before the harness
+  filters it (`recordingClient` and, for lookups, `recordingRunner` in
+  `packages/ai/src/record.ts`; the call's kind is its schema's name), the
+  draft as each call read it (full text the first time, then a `splice`
+  against the last snapshot; `draftAt` names it), and what the writer and
+  Stet did (`writer`, `stet` lines), one JSON object per line under
+  `recordings/` in the app's data folder. A reset keeps it. File ▸ Export
+  Session… writes it out as `<name>.stet-session.jsonl` with the session
+  and brief as they stand on the last line. It exists to replay real
+  sessions against changed prompts; nothing is sent anywhere.
   Its House guide holds an optional guide (`HouseGuide`: a file the writer
   picked, re-read from its path before each run on desktop; `readGuide`).
   Per-note replies use `Thread.tsx`. Every reply box is its `Composer`:

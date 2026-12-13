@@ -10,6 +10,8 @@ import type { CommandRunner } from '@stet/core'
 export interface FileSystem {
   read(path: string): Promise<string>
   write(path: string, text: string): Promise<void>
+  /** Adds to the end of the file, creating it when it is missing. */
+  append(path: string, text: string): Promise<void>
   exists(path: string): Promise<boolean>
   /** Creates the folder and any missing parents. */
   mkdir(path: string): Promise<void>
@@ -41,6 +43,8 @@ export interface Platform {
    * watching. Desktop only.
    */
   watchFile: ((path: string, onChange: () => void) => Promise<() => void>) | null
+  /** Asks where to save a session recording (File ▸ Export Session…) and writes it there; false when the writer cancelled. Desktop only. */
+  exportFile: ((suggestedName: string, text: string) => Promise<boolean>) | null
   /** Folder picker returning an absolute path. Desktop only. */
   pickDirectory(): Promise<string | null>
   /** Open a web page in the writer's browser. */
@@ -94,6 +98,7 @@ export interface MenuActions {
   reread(): void
   welcome(): void
   checkForUpdate(): void
+  exportSession(): void
 }
 
 /** What the menus show: which items apply to the open file, and the files under Open Recent. */
@@ -101,6 +106,8 @@ export interface MenuState {
   pr: boolean
   uncommitted: boolean
   drafts: boolean
+  /** The open file is being recorded, so there is a session to export. */
+  recording: boolean
   recent: { path: string; label: string }[]
 }
 

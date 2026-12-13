@@ -14,6 +14,10 @@ export interface SettingsPageProps {
   fileName: string | null
   /** Forget everything Stet keeps about the open file: every draft, pass, note, and conversation. The text and the brief stay. */
   onResetFile: () => void
+  /** Whether this file's session is recorded for export; null where nothing can be recorded (the browser build). */
+  recording: boolean | null
+  /** Takes effect at once, like Reset: it is about this file, not the snapshot Save keeps. */
+  onRecording: (on: boolean) => void
 }
 
 type Category = 'model' | 'guide' | 'research' | 'appearance' | 'file'
@@ -25,7 +29,7 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
  * settings on the right (on a narrow window the categories run across the
  * top). Every category edits one snapshot, saved together by Save.
  */
-export function SettingsPage({ settings, onSave, onClose, fileName, onResetFile }: SettingsPageProps) {
+export function SettingsPage({ settings, onSave, onClose, fileName, onResetFile, recording, onRecording }: SettingsPageProps) {
   const [category, setCategory] = useState<Category>('model')
   const [confirmingReset, setConfirmingReset] = useState(false)
   // The page edits a snapshot and hands it back on Save.
@@ -316,6 +320,17 @@ export function SettingsPage({ settings, onSave, onClose, fileName, onResetFile 
                   </div>
                 ) : (
                   <Muted>Start over in the Shape card clears the current draft's passes. This goes back to the beginning: one draft, nothing read.</Muted>
+                )}
+                {recording !== null && (
+                  <label className="mt-4 flex items-start gap-2.5">
+                    <input type="checkbox" className="mt-1" checked={recording} onChange={(e) => onRecording(e.target.checked)} />
+                    <div className="grid gap-0.5">
+                      <span className="font-semibold">Record this session</span>
+                      <Muted className="mb-0">
+                        Keeps every read and reply with exactly what Stet was sent and what came back, and the draft as each one read it, on this computer. File ▸ Export Session… saves it as one file. Nothing is sent anywhere.
+                      </Muted>
+                    </div>
+                  </label>
                 )}
               </Section>
             )}

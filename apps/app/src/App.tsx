@@ -51,7 +51,10 @@ import {
   revisitNotes,
   type DiscussionMessage,
   type ModelClient,
+  recordingClient,
+  recordingRunner,
 } from '@stet/ai'
+import { createRecorder, isRecording, setRecording, type Recorder } from './lib/recorder.js'
 import { Editor } from './lib/Editor.js'
 import { ReaderPill } from './lib/ReaderPill.js'
 import { type AskAbout, ShapeCard } from './lib/ShapeCard.js'
@@ -249,17 +252,29 @@ export function App() {
   /** The writer has said something in the brief; otherwise the reader takes all of it from the draft. */
   const hasBrief = briefSaid(brief)
 
+  /** The open file is being recorded (Settings ▸ This file), so File ▸ Export Session… has something to export. */
+  const [recording, setRecordingOn] = useState(false)
+  const recorder = useRef<Recorder>(null!)
+  recorder.current ??= createRecorder(platform.files, {
+    doc: () => ({ text: view.current?.state.doc.toString() ?? '', draft: latest.current.drafting.draft }),
+    where: () => ({ depth: latest.current.depth, pass: latest.current.activePass }),
+    header: () => ({ app: import.meta.env.STET_VERSION, provider: latest.current.settings?.provider, model: latest.current.settings?.model || 'default' }),
+  })
+  const rec = recorder.current
+
   /** A client exists only when a provider is fully configured. Everything AI hangs off this. */
   const client = useMemo<ModelClient | null>(() => {
     if (!settings) return null
     const model = settings.model ? { model: settings.model } : {}
+    // Every model call goes through here, so a recording sees them all; it records nothing unless the file is being recorded.
+    const recorded = (cli: ModelClient) => recordingClient(cli, () => rec.begin())
     switch (settings.provider) {
       case 'claude-cli':
-        return platform.commands && !missingProgram ? createClaudeCliClient(platform.commands, model) : null
+        return platform.commands && !missingProgram ? recorded(createClaudeCliClient(platform.commands, model)) : null
       case 'codex-cli':
-        return platform.commands && !missingProgram ? createCodexCliClient(platform.commands, model) : null
+        return platform.commands && !missingProgram ? recorded(createCodexCliClient(platform.commands, model)) : null
     }
-  }, [settings, missingProgram])
+  }, [settings, missingProgram, rec])
   /** The model critic, kept across runs so it remembers the sections it has read. */
   const modelCritic = useMemo<Critic | null>(() => (client ? composeCritics([heuristicCritic, aiCritic(client)]) : null), [client])
   const critic: Critic = modelCritic ?? heuristicCritic
@@ -618,11 +633,13 @@ export function App() {
         return revisitNotes(c, { doc, notes, brief: latest.current.hasBrief ? latest.current.brief : null, signal })
       },
       onRevisiting: (ids) => setRevisiting(new Set(ids)),
-      onVerdict: (note, verdict) =>
+      onVerdict: (note, verdict) => {
+        if (note.status === 'resolved' && verdict.resolved) rec.stet('note.resolved', { note: note.id })
         setDiscussions((d) => ({
           ...d,
           [note.id]: [...(d[note.id] ?? []), { role: 'reader', text: verdict.reply, ...(note.status === 'resolved' && verdict.resolved ? { resolved: true } : {}) }],
-        })),
+        }))
+      },
     })
     // Notes saved for this file show before the critic has read it again. They
     // stay in the ref: a remount of the same file (StrictMode in dev) starts
@@ -814,6 +831,7 @@ export function App() {
 
   /** The writer marked a point done, or opened it again. Stet hears about a point the writer closed, says once what remains, and accepts it. */
   function setPointStatus(id: string, status: Point['status']) {
+    rec.writer(status === 'done' ? 'point.done' : `point.${status}`, { pass: latest.current.activePass, point: id })
     updatePoint(id, (x) => ({ ...x, status }))
     if (status === 'done' && latest.current.client) {
       void talkPoint(id, 'overrule')
@@ -856,6 +874,7 @@ export function App() {
         ? await scorePass(c, { ...common, others: othersOf(pass) })
         : await rescore(c, { ...common, impression: pass.impression })
       if (controller.signal.aborted) return
+      rec.stet('score', { pass: passId, from: pass.impression.score, to: next.score })
       setPasses((all) => all.map((p) => (p.id === passId && p.impression ? { ...p, impression: { ...p.impression, ...next } } : p)))
     } catch (e) {
       if (!controller.signal.aborted) console.error(e)
@@ -906,6 +925,7 @@ export function App() {
     const c = latest.current.client
     const point = pointById(id)
     if (!c || !point) return
+    if (why === 'reply' || why === 'check') rec.writer(why === 'reply' ? 'reply' : 'check', { thread: `point:${id}`, ...(text ? { text } : {}) })
     if (why !== 'open' && why !== 'reply') keepHere(id)
     const fresh = pointById(id)!
     const source = latest.current.passes.find((p) => p.id === latest.current.activePass)?.source
@@ -945,6 +965,7 @@ export function App() {
       if (reply.resolved && why !== 'overrule') {
         // The writer's answer to a question about the brief, settled, is that part of the brief, word for word. A check or Mark done saves nothing.
         if (fresh.brief && why === 'reply' && text?.trim()) void onBriefChange(answerBrief(latest.current.brief, fresh.brief, text))
+        rec.stet('point.done', { pass: latest.current.activePass, point: id })
         updatePoint(id, (x) => ({ ...x, status: 'done' }))
         void rescorePass(latest.current.activePass)
       }
@@ -981,6 +1002,7 @@ export function App() {
 
   /** Start a Shape pass for what the writer asks now, and read for it. The first pass, until asked, takes the request itself. */
   function startPass(focus: string) {
+    rec.writer('pass.new', { focus: focus.trim() })
     const waiting = latest.current.passes.find((p) => p.id === latest.current.activePass)
     if (waiting?.unasked) {
       const asked: ShapePass = { id: waiting.id, focus: focus.trim(), createdAt: waiting.createdAt, points: waiting.points, ...asTarget(focus) }
@@ -1007,6 +1029,7 @@ export function App() {
   async function talk(text: string, mode: 'talk' | 'plan') {
     const c = latest.current.client
     if (!c) return
+    rec.writer(mode === 'plan' ? 'plan' : 'reply', { thread: TALK_KEY, ...(text.trim() ? { text: text.trim() } : {}) })
     discussAbort.current?.abort()
     const controller = new AbortController()
     discussAbort.current = controller
@@ -1042,6 +1065,7 @@ export function App() {
    * yet; everything else stays. A plan already made opens where it stands.
    */
   function acceptPlan(plan: Plan) {
+    rec.writer('plan.accept', { plan: plan.id })
     const made = latest.current.passes.filter((p) => p.plan === plan.id)
     if (made.length) {
       const at = made.find((p) => p.points.some((x) => x.status === 'open')) ?? made[0]!
@@ -1100,6 +1124,7 @@ export function App() {
   async function startReview(name: string, feedback: string) {
     const c = latest.current.client
     if (!c) throw new Error('Set up a model in Settings to split feedback.')
+    rec.writer('review', { name, feedback })
     const doc = view.current?.state.doc.toString() ?? ''
     const { points: split, rewrite } = await splitFeedback(c, { name, feedback, doc: proseOf(doc), brief: latest.current.hasBrief ? latest.current.brief : null })
     const waiting = latest.current.passes.find((p) => p.id === latest.current.activePass)
@@ -1156,6 +1181,7 @@ export function App() {
   }
 
   async function compareNow() {
+    rec.writer('compare')
     const c = latest.current.client
     const v = view.current
     const d = latest.current.drafting
@@ -1208,6 +1234,7 @@ export function App() {
    * writer's and stays.
    */
   function startOver(everything = false) {
+    rec.writer(everything ? 'reset' : 'start-over')
     discussAbort.current?.abort()
     researchAbort.current?.abort()
     stopOpening()
@@ -1247,6 +1274,7 @@ export function App() {
   function startDraft(answers: string[], blank = false, plan?: Plan) {
     const v = view.current
     if (!v) return
+    rec.writer('draft.new', { answers, blank, ...(plan ? { plan: plan.id } : {}) })
     discussAbort.current?.abort()
     researchAbort.current?.abort()
     stopOpening()
@@ -1294,6 +1322,7 @@ export function App() {
 
   /** Step to Shape or Line to have the reader read there now (which puts the brief away). */
   function changeDepth(next: Depth) {
+    rec.writer('step', { to: next })
     // Stepping opens the dock on the step's work: the Shape card, Line's notes.
     setCardOpen(true)
     setBriefOpen(false)
@@ -1561,7 +1590,8 @@ export function App() {
   }
 
   /** Done or reopened: the note stays where it is, closed notes kept as history. */
-  function setNoteStatusTo(note: Note, status: Note['status']) {
+  function setNoteStatusTo(note: Note, status: Note['status'], by: 'writer' | 'stet' = 'writer') {
+    rec[by](`note.${status}`, { note: note.id })
     view.current?.dispatch({ effects: setNoteStatus.of({ id: note.id, status }) })
   }
 
@@ -1727,6 +1757,7 @@ export function App() {
     setPrNewer(null)
     setPrMerged(null)
     const key = fileKey(handle, name)
+    const recordOn = path !== null && (await isRecording(key))
     setDirty(false)
     setInitialDoc(text)
     diskText.current = path ? text : null
@@ -1755,7 +1786,33 @@ export function App() {
     setCardOpen(true)
     setCardFace('letter')
     setEditorKey((k) => k + 1) // remount the editor with the new document
+    // Opened after the session, so the header follows what it was read against and the first draft line is this text.
+    setRecordingOn(recordOn)
+    latest.current.drafting = session ? draftsOf(session) : draftsOf({})
+    rec.open(path ? key : null, recordOn)
+    rec.draft(text)
     if (path && pr) void checkPr(path, pr)
+  }
+
+  /** Settings ▸ This file: record this file's session from now on, or stop. What was recorded stays, through a reset too. */
+  async function setRecordingFor(on: boolean) {
+    const key = latest.current.file
+    await setRecording(key, on)
+    setRecordingOn(on)
+    rec.open(on ? key : null, on)
+    if (on) rec.draft()
+  }
+
+  /** File ▸ Export Session…: the recording so far, with the session as it stands on the last line. */
+  async function exportSession() {
+    if (!platform.exportFile) return
+    rec.draft()
+    const recorded = await rec.read()
+    if (!recorded) return
+    const { notes, discussions: talks, depth: d, passes: all, activePass: on, read: done, drafting: kept, fileName: name } = latest.current
+    const session = { notes, discussions: talks, depth: d, passes: all, activePass: on, read: done, ...kept }
+    const last = JSON.stringify({ type: 'session', at: new Date().toISOString(), brief: latest.current.brief, session })
+    await platform.exportFile(`${name.replace(/\.[^.]+$/, '')}.stet-session.jsonl`, recorded + last + '\n')
   }
 
   /** True once the draft is on disk; false when the writer cancelled the save dialog. */
@@ -1777,6 +1834,14 @@ export function App() {
       setRecent(await rememberRecent(saved.handle, saved.name))
     }
     setDirty(false)
+    if (key !== latest.current.file) {
+      // Saved under a new name: whether to record is that file's setting.
+      const on = await isRecording(key)
+      setRecordingOn(on)
+      rec.open(key, on)
+    }
+    rec.draft(text)
+    rec.writer('save')
     return true
   }
   const saveRef = useRef(save)
@@ -1804,6 +1869,7 @@ export function App() {
     discussAbort.current?.abort()
     const controller = new AbortController()
     discussAbort.current = controller
+    rec.writer('reply', { thread: key, text, ...(about ? { about } : {}) })
     const sent: DiscussionMessage[] = [...(discussions[key] ?? []), { role: 'writer', text, ...(about ? { about } : {}) }]
     setDiscussions((d) => ({ ...d, [key]: sent }))
     setDiscussErrors((e) => ({ ...e, [key]: '' }))
@@ -1824,7 +1890,7 @@ export function App() {
       if (controller.signal.aborted) return
       // The reader called the note settled: close it, as a met revisit does. Only an open note; one the writer closed stays as they left it.
       const current = reply.resolved && note ? view.current?.state.field(notesField).notes.find((n) => n.id === note.id) : undefined
-      if (current?.status === 'open') setNoteStatusTo(current, 'resolved')
+      if (current?.status === 'open') setNoteStatusTo(current, 'resolved', 'stet')
       else delete reply.resolved
       const thread = [...sent, reply]
       setDiscussions((d) => ({ ...d, [key]: thread }))
@@ -1863,7 +1929,8 @@ export function App() {
     try {
       const clones = await syncClones(s.research.repos, controller.signal)
       if (controller.signal.aborted) return
-      const answer = await research(platform.commands, {
+      rec.stet('lookup', { thread: key, question })
+      const answer = await research(recordingRunner(platform.commands, () => rec.begin()), {
         question,
         transcript: sent,
         doc: proseOf(view.current?.state.doc.toString() ?? ''),
@@ -1959,6 +2026,7 @@ export function App() {
     reread: rereadNow,
     welcome: () => setShowWelcome(true),
     checkForUpdate: () => void checkForUpdateNow(),
+    exportSession: () => void exportSession(),
   }
   useEffect(() => {
     void platform.menu?.install(() => menuActions.current)
@@ -1968,11 +2036,12 @@ export function App() {
       pr: prFile !== null,
       uncommitted,
       drafts: drafting.drafts.length > 0,
+      recording,
       recent: recent
         .filter((f) => f.path !== filePath)
         .map((f) => ({ path: f.path, label: shortDir(f.path) ? `${f.name} — ${shortDir(f.path)}` : f.name })),
     })
-  }, [prFile, uncommitted, drafting.drafts.length, recent, filePath])
+  }, [prFile, uncommitted, drafting.drafts.length, recording, recent, filePath])
 
   // The desktop's shortcuts are the menu's; these are for the browser build, which has none.
   useEffect(() => {
@@ -2356,6 +2425,8 @@ export function App() {
           onSave={(s) => void onSaveSettings(s)}
           onClose={() => setShowSettings(false)}
           fileName={fileHandle.current === null ? null : fileName}
+          recording={platform.files ? recording : null}
+          onRecording={(on) => void setRecordingFor(on)}
           onResetFile={() => {
             startOver(true)
             setShowSettings(false)
