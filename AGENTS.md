@@ -714,10 +714,31 @@ app as it is. Fix bugs and hiccups; build features when Joel asks for them.
   tags `v0.3.0`, creates the draft release, and starts the desktop builds
   on that tag; every build's installers land on that one draft (created
   first so the jobs do not each make their own) to publish by hand.
-  Joel writes every release's notes himself. An agent never writes or
-  edits a release's notes, title, or body; after starting a release it
-  gives Joel a barebones list of the commits since the last tag, under
-  "New" and "Changed", one plain line each, to write them from.
+  Joel writes every release's notes himself. Once the draft exists, an
+  agent sets its body (`gh release edit vX.Y.Z --notes-file`, never the
+  title) to the template below, with one bullet per change a writer would
+  notice since the last tag, under New or Changed (drop a heading with
+  none), and fills in only each bullet's bold lead, a few plain words
+  ending in a period. The opening line and the text after each bold lead
+  stay TK for Joel, and the Install section stays as it is:
+
+  ```markdown
+  TK
+
+  ## New
+
+  - **TK.** TK
+
+  ## Changed
+
+  - **TK.** TK
+
+  ## Install
+
+  The macOS app is signed. On Windows, if SmartScreen stops the installer, click **More info**, then **Run anyway**.
+
+  Then install and log into [Claude Code](https://code.claude.com/docs/en/overview) or [Codex](https://developers.openai.com/codex/cli) from a terminal.
+  ```
   The builds sign each update bundle with the `TAURI_SIGNING_PRIVATE_KEY`
   secret (and its password); without the secret the builds fail. One
   job after them, `updater-json`, writes the release's `latest.json`
