@@ -138,9 +138,8 @@ export function App() {
   const diskText = useRef<string | null>(null)
   /** Text on disk that differs from unsaved edits here, until the writer picks one. */
   const [onDisk, setOnDisk] = useState<string | null>(null)
-  /** A warning about the CLI's login (ending soon, or ended), and the one the writer dismissed. */
-  const [loginBar, setLoginBar] = useState<string | null>(null)
-  const [loginDismissed, setLoginDismissed] = useState<string | null>(null)
+  const [loginNotice, setLoginNotice] = useState<string | null>(null)
+  const [seenLoginNotice, setSeenLoginNotice] = useState<string | null>(null)
   const fileMenu = useRef<HTMLDivElement>(null)
   const [updateState, setUpdateState] = useState<
     { kind: 'checking' } | { kind: 'ready'; update: AppUpdate } | { kind: 'latest' } | { kind: 'failed'; error: string } | null
@@ -1674,22 +1673,23 @@ export function App() {
     })
   }, [])
 
-  // The CLI's login is looked at (no model call) on launch, every few hours,
-  // and when the window comes back, so a login about to end, or already
-  // ended, is a bar over the draft before a read fails on it, and the bar
-  // goes once the writer has signed in again in a terminal. Dismissing hides
-  // that message; the next day's ("tomorrow" for "in 2 days") shows again.
+  // Check the CLI login without a model call. Opening the menu clears the
+  // indicator, but keeps the command handy until the writer signs in again.
   const provider = settings?.provider
   useEffect(() => {
     const program = PROVIDERS.find((p) => p.id === provider)?.program
     const commands = platform.commands
-    if (!program || !commands) return setLoginBar(null)
+    if (!program || !commands) return setLoginNotice(null)
     let last = 0
     const run = () => {
       if (Date.now() - last < 60_000) return
       last = Date.now()
       void checkLogin(commands, program).then(
-        (login) => setLoginBar(login.version ? loginWarning(program, login, new Date()) : null),
+        (login) => {
+          const notice = login.version ? loginWarning(program, login, new Date()) : null
+          setLoginNotice(notice)
+          if (!notice) setSeenLoginNotice(null)
+        },
         () => {},
       )
     }
@@ -1701,7 +1701,7 @@ export function App() {
       window.removeEventListener('focus', run)
     }
   }, [provider])
-  const shownLoginBar = loginBar !== null && loginBar !== loginDismissed ? loginBar : null
+  const unreadLogin = loginNotice !== null && loginNotice !== seenLoginNotice
 
   // A newer Stet is looked for quietly a few seconds after launch and twice a
   // day after that; a check that fails (offline, no release yet) says nothing.
@@ -2131,14 +2131,23 @@ export function App() {
     <div className="canvas grid h-full grid-rows-[auto_minmax(0,1fr)_auto]" data-place={place}>
       {platform.setDockIcon && settings && <DockIcon reader={settings.quartet.find(r => r.name === settings.dockReader)} />}
       <header className="flex items-center justify-between px-[3vw] pt-5 pb-3">
-        <button popoverTarget="file-actions" className="quiet-action" aria-label={updateState?.kind === 'ready' ? 'File and settings, update ready' : 'File and settings'} title={`${fileName}${dirty ? ' · Unsaved' : ''}`}>
+        <button popoverTarget="file-actions" className="quiet-action" aria-label={`File and settings${unreadLogin ? ', login notice' : ''}${updateState?.kind === 'ready' ? ', update ready' : ''}`} title={`${fileName}${dirty ? ' · Unsaved' : ''}`}>
           <Wordmark reading={busy} asleep={place === 'Write'} />
           {dirty && <span className="size-1.5 self-start rounded-full bg-accent" aria-label="Unsaved" />}
+          {unreadLogin && <AlertCircle className="text-caution" size={16} aria-hidden />}
           {updateState?.kind === 'ready' && <CircleArrowUp className="text-done" size={16} aria-hidden />}
         </button>
-        <div ref={fileMenu} popover="auto" id="file-actions" className="fixed top-19 left-[3vw] m-0 max-h-[calc(100dvh-5rem)] w-64 overflow-y-auto rounded-2xl border border-line bg-panel p-3 text-sm text-fg shadow-lg">
+        <div ref={fileMenu} popover="auto" id="file-actions" onToggle={(e) => { if (e.newState === 'open') setSeenLoginNotice(loginNotice) }} className="fixed top-19 left-[3vw] m-0 max-h-[calc(100dvh-5rem)] w-64 overflow-y-auto rounded-2xl border border-line bg-panel p-3 text-sm text-fg shadow-lg">
           <p className="truncate px-2 font-semibold" title={prFile?.path ?? filePath ?? fileName}>{fileName}</p>
           <p className="mb-2 px-2 text-xs text-muted">{dirty ? 'Unsaved · ' : ''}{criticLabel}</p>
+          {loginNotice && (
+            <p className="mx-2 mb-2 text-xs leading-relaxed" role="status">
+              <AlertCircle size={14} className="mr-1 inline text-caution" aria-hidden />
+              {loginNotice.split(/(`[^`]+`)/).map((part, i) =>
+                part.startsWith('`') ? <code key={i} className="rounded bg-wash px-1 whitespace-nowrap select-all">{part.slice(1, -1)}</code> : part,
+              )}
+            </p>
+          )}
           <div className="grid" onClick={(e) => e.currentTarget.parentElement?.hidePopover()}>
             <button onClick={() => void newDraft()}>New draft</button>
             <button onClick={() => void open()}>Open…</button>
@@ -2234,25 +2243,8 @@ export function App() {
 
       <main className="row-start-2 grid min-h-0">
         <div className="grid min-h-0 grid-rows-[auto_1fr]">
-          {(prNewer !== null || prMerged !== null || onDisk !== null || shownLoginBar !== null) && (
+          {(prNewer !== null || prMerged !== null || onDisk !== null) && (
             <div>
-              {shownLoginBar !== null && (
-                <div className="flex items-center gap-2.5 border-b border-line bg-caution/10 px-3.5 py-1.5 text-[13px]" role="status">
-                  <AlertCircle size={14} strokeWidth={2} className="shrink-0 text-caution" aria-hidden />
-                  <span className="min-w-0 flex-1 truncate" title={shownLoginBar}>
-                    {shownLoginBar.split(/(`[^`]+`)/).map((part, i) =>
-                      part.startsWith('`') ? (
-                        <code key={i} className="rounded bg-panel px-1 text-[12px]">
-                          {part.slice(1, -1)}
-                        </code>
-                      ) : (
-                        part
-                      ),
-                    )}
-                  </span>
-                  <button onClick={() => setLoginDismissed(shownLoginBar)}>OK</button>
-                </div>
-              )}
               {prNewer !== null && (
                 <div
                   className="flex items-center gap-2.5 border-b border-line bg-accent-soft px-3.5 py-1.5 text-[13px]"
