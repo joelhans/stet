@@ -39,8 +39,8 @@
 .witness-gaze { transform: translate(-4px, 1px); }
 .witness[data-comparing='true'] .witness-eye:nth-child(n+3) .witness-gaze { transform: translate(4px, 1px); }
 .witness-sleep { opacity: 0; }
-:is(.witness, .witness-signature)[data-state='asleep'] .witness-awake { opacity: 0; }
-:is(.witness, .witness-signature)[data-state='asleep'] .witness-sleep { opacity: 1; }
+.witness[data-state='asleep'] .witness-awake { opacity: 0; }
+.witness[data-state='asleep'] .witness-sleep { opacity: 1; }
 
 /* No ticking clock at rest. A click restarts the wink even during a read. */
 @media (prefers-reduced-motion: no-preference) {

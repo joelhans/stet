@@ -2054,7 +2054,7 @@ export function App() {
     <div className="canvas grid h-full grid-rows-[auto_minmax(0,1fr)_auto]" data-place={place}>
       <header className="flex items-center justify-between px-[3vw] pt-5 pb-3">
         <button popoverTarget="file-actions" className="quiet-action" aria-label="File and settings" title={`${fileName}${dirty ? ' · Unsaved' : ''}`}>
-          <Wordmark reading={busy} asleep={!cardOpen && !busy} />
+          <Wordmark reading={busy} />
           {dirty && <span className="size-1.5 self-start rounded-full bg-accent" aria-label="Unsaved" />}
         </button>
         <div popover="auto" id="file-actions" className="fixed top-19 left-[3vw] m-0 w-64 rounded-2xl border border-line bg-panel p-3 text-sm text-fg shadow-lg">
