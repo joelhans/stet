@@ -92,7 +92,7 @@ export function NoteMargin(p: NoteMarginProps) {
             ref={(el) => {
               refs.current[i] = el
             }}
-            className={`absolute rounded-md border border-line bg-bg text-[13px] ${open ? 'z-[2] flex max-h-[60%] flex-col overflow-hidden shadow-md' : 'z-[1] shadow-sm'}`}
+            className={`absolute bg-bg text-sm ${open ? 'z-[2] flex max-h-[60%] flex-col overflow-hidden' : 'z-[1]'}`}
             style={{ left: p.left, width: BUBBLE_STRIP - BUBBLE_MARGIN * 2 }}
             role={open ? 'dialog' : undefined}
             aria-label={open ? 'Notes on this line' : undefined}
@@ -100,15 +100,15 @@ export function NoteMargin(p: NoteMarginProps) {
             {open ? (
               <>
                 <button
-                  className="absolute top-0 right-2 z-[1] rounded-md border-0 bg-bg px-2 py-1.5 text-muted hover:border-0"
+                  className="quiet-action absolute top-0 right-2 z-[1] text-muted"
                   onClick={p.onClose}
                   title="Close"
                   aria-label="Close"
                 >
-                  <X size={14} aria-hidden="true" />
+                  <X size={16} aria-hidden="true" />
                 </button>
                 {/* A long thread scrolls inside the bubble; the close button stays put above it. */}
-                <div className="stet-scroll min-h-0">
+                <div className="stet-scroll min-h-0 pr-8">
                   {line.notes.map((note, j) => (
                     <NoteSection key={note.id} note={note} ctx={p.ctx} first={j === 0} />
                   ))}
@@ -116,7 +116,7 @@ export function NoteMargin(p: NoteMarginProps) {
               </>
             ) : (
               <button
-                className={`block w-full rounded-md border-0 bg-transparent px-3.5 py-2 text-left leading-[1.4] break-words hover:border-0 hover:bg-wash ${settled ? 'opacity-60' : ''}`}
+                className={`block w-full rounded-xl border-0 bg-transparent px-3 py-1 text-left leading-relaxed break-words hover:bg-wash ${settled ? 'opacity-60' : ''}`}
                 onClick={() => p.onOpen(line.notes.map((n) => n.id))}
                 aria-label={`Open ${line.notes.length === 1 ? 'note' : `${line.notes.length} notes`} on this line`}
               >

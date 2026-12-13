@@ -28,12 +28,12 @@ export interface NoteContext {
 
 /** The kind tag carries the weight of a note in its color: a high note reads as a warning, a medium one as a caution. */
 const severityTag: Record<Note['severity'], string> = {
-  high: 'bg-warn/10 text-warn',
-  medium: 'bg-caution/10 text-caution',
-  low: 'bg-accent-soft text-accent-deep',
+  high: 'text-warn',
+  medium: 'text-caution',
+  low: 'text-accent-deep',
 }
 
-const tag = 'inline-flex items-center gap-0.5 rounded-full px-1.5 py-px text-[9px] font-semibold tracking-[0.08em] uppercase'
+const tag = 'inline-flex items-center gap-1 text-sm font-extrabold tracking-tight capitalize'
 
 /** The quoted words as the reader of the post sees them: links, emphasis and code marks dropped, then cut to one line. */
 function shortQuote(q: string): string {
@@ -47,18 +47,18 @@ function shortQuote(q: string): string {
 /** A closed note keeps its kind, in gray, after a mint check. */
 export const NoteBadge = ({ note }: { note: Note }) =>
   isClosed(note) ? (
-    <span className={`${tag} bg-wash text-muted`} title={note.status === 'resolved' ? 'Resolved: the reader saw your change' : 'Done'}>
+    <span className={`${tag} text-muted`} title={note.status === 'resolved' ? 'Resolved: the reader saw your change' : 'Done'}>
       <Check size={10} strokeWidth={3} className="text-done" aria-hidden="true" /> {note.kind}
     </span>
   ) : (
     <span className={`${tag} ${severityTag[note.severity]}`}>{note.kind}</span>
   )
 
-/** The words the note is about, on their own line under the tag, in the draft's own face (Manrope has no italic of its own). */
+/** Keep the passage in the draft's own face. */
 const NoteQuote = ({ note, ctx }: { note: Note; ctx: NoteContext }) =>
   note.quote ? (
     <p className="mt-1 mb-0 leading-[1.4]">
-      <q className="font-prose text-[12px] text-muted italic before:content-none after:content-none">{shortQuote(note.quote)}</q>
+      <q className="font-prose text-muted">{shortQuote(note.quote)}</q>
       {ctx.revisitingIds.has(note.id) ? (
         <span className="ml-1.5 text-[11px] text-accent-deep" title="You changed this text. The reader is looking at it again.">
           · reading again…
@@ -87,9 +87,9 @@ function NoteReplies({ note, ctx, aside }: { note: Note; ctx: NoteContext; aside
       {!open && last?.role === 'reader' && (
         <p className="mt-1 mb-2 border-l-2 border-line pl-2 text-[12px] leading-[1.4] break-words text-muted">{last.text}</p>
       )}
-      <div className="flex items-baseline gap-3">
+      <div className="-ml-1.5 flex items-center gap-3 text-[13px] font-bold">
         <button
-          className="mb-2 border-0 bg-transparent px-0 py-0 text-[11px] text-muted hover:border-0 hover:text-fg"
+          className="quiet-action text-accent-deep"
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
         >
@@ -139,35 +139,31 @@ export function NoteSection({ note, ctx, first }: { note: Note; ctx: NoteContext
   const earned = !closed && ctx.editedIds.has(note.id)
   return (
     <section
-      className={`min-w-0 px-3.5 pt-2.5 ${closed ? 'text-muted' : ''} ${landing ? 'stet-close-land' : ''} ${first ? '' : 'border-t border-t-line'}`}
+      className={`min-w-0 px-3 pb-3 ${closed ? 'text-muted' : ''} ${landing ? 'stet-close-land' : ''} ${first ? 'pt-0.5' : 'border-t border-t-line pt-3'}`}
     >
-      <div className="pr-5 break-words">
+      <div className="break-words">
         <NoteBadge note={note} />
         <NoteQuote note={note} ctx={ctx} />
       </div>
-      <p className="mt-1.5 mb-1.5 leading-[1.45] break-words">{note.body}</p>
+      <p className="my-2 text-[15px] leading-relaxed text-pretty break-words">{note.body}</p>
       <NoteReplies
         note={note}
         ctx={ctx}
         aside={
           closed ? (
             <button
-              className="mb-2 border-0 bg-transparent px-0 py-0 text-[11px] text-muted hover:border-0 hover:text-fg"
+              className="quiet-action text-muted"
               onClick={() => ctx.onReopen(note)}
             >
               Reopen
             </button>
           ) : (
             <button
-              className={`mb-2 ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] ${
-                earned
-                  ? 'border-done bg-done-soft text-done hover:border-done hover:bg-done hover:text-white'
-                  : 'border-line bg-transparent text-muted hover:border-done hover:bg-done-soft hover:text-done'
-              }`}
+              className={`quiet-action ${earned ? 'text-done' : 'text-muted'}`}
               onClick={() => ctx.onDone(note)}
               title={earned ? 'You changed this passage. Done closes the note; it stays here, muted.' : 'Close this note; it stays here, muted.'}
             >
-              <Check size={11} strokeWidth={3} aria-hidden="true" /> Done
+              <Check size={14} strokeWidth={2.5} aria-hidden="true" /> Done
             </button>
           )
         }

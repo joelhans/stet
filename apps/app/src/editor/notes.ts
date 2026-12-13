@@ -236,7 +236,7 @@ const theme = EditorView.baseTheme({
     color: 'var(--color-accent)',
     fontFamily: 'var(--font-sans)',
   },
-  '.mn-pin:hover, .mn-pin.mn-pin-selected': { opacity: '1', background: 'var(--color-accent-soft)' },
+  '.mn-pin:hover, .mn-pin.mn-pin-selected': { opacity: '1' },
   '.mn-pin.mn-pin-settled': { color: 'var(--color-done)', opacity: '0.7' },
   '.mn-pin.mn-pin-settled:hover, .mn-pin.mn-pin-settled.mn-pin-selected': { opacity: '1', background: 'var(--color-done-soft)' },
   '.mn-pin svg': { display: 'block' },
