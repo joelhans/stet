@@ -161,6 +161,7 @@ export function startCritiqueLoop(opts: {
         const byId = new Map(anchored.map((n) => [n.id, n]))
         const kept = previous.map((n) => {
           const again = byId.get(n.id)
+          if (again?.reader && !n.reader && !n.mechanical && n.status !== 'stale' && again.quote === n.quote) return { ...n, reader: again.reader }
           return again && (n.status === 'stale' || again.quote !== n.quote) ? { ...again, pass: n.pass } : n
         })
         const known = new Set(previous.map((n) => n.id))

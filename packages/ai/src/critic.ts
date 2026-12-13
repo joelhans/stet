@@ -118,12 +118,12 @@ export function aiCritic(client: ModelClient): Critic {
           return
         }
 
-        const instructions = criticInstructions()
         const briefKey = `${depth}\u0000${JSON.stringify(brief)}\u0000${readingFor ?? ''}\u0000${guide ?? ''}`
         const parse = (answer: unknown) => parseDrafts(answer).filter((d) => atDepth(d.kind, depth))
         // The reader only hears about notes at this depth: those are the ones it must not raise again.
         prior = prior.filter((n) => atDepth(n.kind, depth))
         const sections = splitSections(doc)
+        const instructions = criticInstructions(sections.length > 1 ? SECTION_INSTRUCTIONS : '')
 
         // A short piece is one read.
         if (sections.length <= 1) {
@@ -155,7 +155,7 @@ export function aiCritic(client: ModelClient): Critic {
 
         function readSection(section: Section): Promise<unknown> {
           const local = prior.filter((n) => n.quote !== '' && findQuote(section.text, n.quote) !== null)
-          return ask(instructions + SECTION_INSTRUCTIONS, sectionInput(doc, section, brief, local, guide, readingFor), signal)
+          return ask(instructions, sectionInput(doc, section, brief, local, guide, readingFor), signal)
         }
       } finally {
         // Cancelled mid-read: the calls still finish on their own, but nobody is listening.

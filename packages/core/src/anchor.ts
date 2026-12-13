@@ -67,7 +67,8 @@ export function anchorDrafts(doc: string, drafts: Draft[], previous: Note[] = []
         old = same
       }
     }
-    notes.push({ ...draft, id, anchor, status: old?.status === 'dismissed' || old?.status === 'resolved' ? old.status : 'open' })
+    const reader = draft.mechanical ? undefined : old?.reader ?? draft.reader
+    notes.push({ ...draft, reader, id, anchor, status: old?.status === 'dismissed' || old?.status === 'resolved' ? old.status : 'open' })
   }
   return notes
 }

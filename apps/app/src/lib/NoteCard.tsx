@@ -48,10 +48,12 @@ function shortQuote(q: string): string {
 export const NoteBadge = ({ note }: { note: Note }) =>
   isClosed(note) ? (
     <span className={`${tag} text-muted`} title={note.status === 'resolved' ? 'Resolved: the reader saw your change' : 'Done'}>
-      <Check size={10} strokeWidth={3} className="text-done" aria-hidden="true" /> {note.kind}
+      <Check size={10} strokeWidth={3} className="text-done" aria-hidden="true" /> {note.reader && `${note.reader} · `}{note.kind}
     </span>
   ) : (
-    <span className={`${tag} ${severityTag[note.severity]}`}>{note.kind}</span>
+    <span className={`${tag} ${severityTag[note.severity]}`}>
+      {note.reader && <span className="text-accent-deep">{note.reader} ·</span>}{note.kind}
+    </span>
   )
 
 /** Keep the passage in the draft's own face. */

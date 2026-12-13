@@ -47,6 +47,8 @@ export interface Platform {
   openURL(url: string): Promise<void>
   /** The native menu bar. Desktop only; the browser build keeps Open, Save, and Settings in the header. */
   menu: AppMenu | null
+  /** Change the running app's Dock icon, or restore the bundled icon with null. macOS only. */
+  setDockIcon?(png: number[] | null): Promise<void>
   /**
    * Asks `mayClose` before the window closes (the close button, Close Window,
    * Quit) and keeps it open when that resolves false. Desktop only.

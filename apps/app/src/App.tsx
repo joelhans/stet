@@ -2,7 +2,7 @@ import { Activity, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { EditorView } from '@codemirror/view'
 import type { StateEffect } from '@codemirror/state'
 import { openSearchPanel } from '@codemirror/search'
-import { AlertCircle, Columns2, GitPullRequest, Settings as SettingsIcon } from 'lucide-react'
+import { AlertCircle, CircleArrowUp, Columns2, GitPullRequest, Settings as SettingsIcon } from 'lucide-react'
 import {
   composeCritics,
   answerBrief,
@@ -76,6 +76,7 @@ import { loadPrFile, savePrFile, workingCopyPath } from './lib/prStore.js'
 import { CommitDialog, OpenPrDialog } from './lib/PullRequestDialogs.js'
 import { Dialog, Footer, Muted, primary } from './lib/Dialog.js'
 import { Wordmark } from './lib/Wordmark.js'
+import { DockIcon } from './lib/DockIcon.js'
 import {
   isEdited,
   notesByLine,
@@ -137,8 +138,8 @@ export function App() {
   /** A warning about the CLI's login (ending soon, or ended), and the one the writer dismissed. */
   const [loginBar, setLoginBar] = useState<string | null>(null)
   const [loginDismissed, setLoginDismissed] = useState<string | null>(null)
-  /** The bar about a newer Stet: a check the writer asked for, an update ready to install, or how a check ended. */
-  const [updateBar, setUpdateBar] = useState<
+  const fileMenu = useRef<HTMLDivElement>(null)
+  const [updateState, setUpdateState] = useState<
     { kind: 'checking' } | { kind: 'ready'; update: AppUpdate } | { kind: 'latest' } | { kind: 'failed'; error: string } | null
   >(null)
   const [initialDoc, setInitialDoc] = useState('')
@@ -730,7 +731,7 @@ export function App() {
   function addPoint(text: string) {
     const id = Math.random().toString(36).slice(2, 10)
     const pass = latest.current.activePass
-    const all = latest.current.passes.map((p) => (p.id === pass ? { ...p, points: [...p.points, { id, text, status: 'open' as const, spots: [] }] } : p))
+    const all = latest.current.passes.map((p) => (p.id === pass ? { ...p, points: [...p.points, { id, text, reader: p.impression?.heldReader, status: 'open' as const, spots: [] }] } : p))
     setPasses(all)
     latest.current.passes = all
     openPoint(id)
@@ -844,7 +845,7 @@ export function App() {
     const controller = new AbortController()
     rescoreAbort.current = controller
     // What held the old score may be the very point just closed; it is not shown again.
-    const cleared = latest.current.passes.map((p) => (p.id === passId && p.impression ? { ...p, impression: { ...p.impression, held: undefined } } : p))
+    const cleared = latest.current.passes.map((p) => (p.id === passId && p.impression ? { ...p, impression: { ...p.impression, held: undefined, heldReader: undefined } } : p))
     setPasses(cleared)
     latest.current.passes = cleared
     setRescoring(passId)
@@ -1094,7 +1095,7 @@ export function App() {
         others: othersOf(pass),
         target: passTarget(pass),
       })
-      const impression = { depth: 'shape' as const, works: [], points: pass.points.map((x) => ({ text: x.text, quotes: x.spots.map((y) => y.quote) })), ...next }
+      const impression = { depth: 'shape' as const, works: [], points: pass.points.map((x) => ({ text: x.text, reader: x.reader, quotes: x.spots.map((y) => y.quote) })), ...next }
       setPasses((all) => all.map((p) => (p.id === passId && !p.impression ? { ...p, impression } : p)))
       latest.current.passes = latest.current.passes.map((p) => (p.id === passId && !p.impression ? { ...p, impression } : p))
     } catch (e) {
@@ -1211,7 +1212,7 @@ export function App() {
         id: base.id,
         createdAt: base.createdAt,
         focus: '',
-        impression: { depth: 'shape', score: result.score as 1 | 2 | 3 | 4 | 5, summary: result.summary, works: [], points: result.points.map(({ text, quotes }) => ({ text, quotes })) },
+        impression: { depth: 'shape', score: result.score as 1 | 2 | 3 | 4 | 5, summary: result.summary, works: [], points: result.points.map(({ text, quotes, reader }) => ({ text, quotes, reader })) },
         points,
         compare: { against: last.n, before, answered: result.answered, lost: result.lost, added: result.added },
       }
@@ -1676,7 +1677,7 @@ export function App() {
   useEffect(() => {
     const look = platform.checkForUpdate
     if (!look) return
-    const run = () => void look().then((update) => update && setUpdateBar({ kind: 'ready', update }), () => {})
+    const run = () => void look().then((update) => update && setUpdateState({ kind: 'ready', update }), () => {})
     const first = setTimeout(run, 5000)
     const again = setInterval(run, 12 * 60 * 60 * 1000)
     return () => {
@@ -1688,23 +1689,27 @@ export function App() {
   /** Check for updates… in the menu: unlike the quiet check, it says how it went. */
   async function checkForUpdateNow() {
     if (!platform.checkForUpdate) return
-    setUpdateBar({ kind: 'checking' })
+    fileMenu.current?.showPopover()
+    if (updateState?.kind === 'ready' || updateState?.kind === 'checking') return
+    setUpdateState({ kind: 'checking' })
     try {
       const update = await platform.checkForUpdate()
-      setUpdateBar(update ? { kind: 'ready', update } : { kind: 'latest' })
+      setUpdateState(update ? { kind: 'ready', update } : { kind: 'latest' })
     } catch (e) {
-      setUpdateBar({ kind: 'failed', error: errorText(e) })
+      setUpdateState({ kind: 'failed', error: errorText(e) })
     }
   }
 
   /** Restart asks about unsaved edits like Quit does, and writes the session, before the update replaces the app. */
   async function installUpdate(update: AppUpdate) {
+    fileMenu.current?.hidePopover()
     if (!(await leaveDraft())) return
     await flushSession()
     try {
       await update.install()
     } catch (e) {
-      setUpdateBar({ kind: 'failed', error: errorText(e) })
+      setUpdateState({ kind: 'failed', error: errorText(e) })
+      fileMenu.current?.showPopover()
     }
   }
 
@@ -2048,16 +2053,20 @@ export function App() {
   }, [])
 
 
-  const busy = status === 'thinking' || comparing || !!discussBusy || !!researchKey || !!checking || !!rescoring || openingIds.length > 0
-  const reader = settings && { busy, quartet: settings.quartet, reading: status === 'thinking', error: status === 'error' ? statusError : null, waitingForDraft, onReread: rereadNow }
+  const busy = status === 'thinking' || comparing || !!discussBusy || !!researchKey || !!checking || !!rescoring || openingIds.length > 0 || revisiting.size > 0
+  const lineOwner = notesState.notes.find(n => n.id === (discussBusy ?? selectedId)) ?? notesState.notes.find(n => revisiting.has(n.id))
+  const active = place === 'Line' ? lineOwner?.reader : briefOpen ? undefined : workingPoint?.reader
+  const reader = settings && { busy, active, quartet: settings.quartet, reading: status === 'thinking', error: status === 'error' ? statusError : null, waitingForDraft, onReread: rereadNow }
   return (
     <div className="canvas grid h-full grid-rows-[auto_minmax(0,1fr)_auto]" data-place={place}>
+      {platform.setDockIcon && settings && <DockIcon reader={settings.quartet.find(r => r.name === settings.dockReader)} />}
       <header className="flex items-center justify-between px-[3vw] pt-5 pb-3">
-        <button popoverTarget="file-actions" className="quiet-action" aria-label="File and settings" title={`${fileName}${dirty ? ' · Unsaved' : ''}`}>
-          <Wordmark reading={busy} />
+        <button popoverTarget="file-actions" className="quiet-action" aria-label={updateState?.kind === 'ready' ? 'File and settings, update ready' : 'File and settings'} title={`${fileName}${dirty ? ' · Unsaved' : ''}`}>
+          <Wordmark reading={busy} asleep={place === 'Write'} />
           {dirty && <span className="size-1.5 self-start rounded-full bg-accent" aria-label="Unsaved" />}
+          {updateState?.kind === 'ready' && <CircleArrowUp className="text-done" size={16} aria-hidden />}
         </button>
-        <div popover="auto" id="file-actions" className="fixed top-19 left-[3vw] m-0 w-64 rounded-2xl border border-line bg-panel p-3 text-sm text-fg shadow-lg">
+        <div ref={fileMenu} popover="auto" id="file-actions" className="fixed top-19 left-[3vw] m-0 max-h-[calc(100dvh-5rem)] w-64 overflow-y-auto rounded-2xl border border-line bg-panel p-3 text-sm text-fg shadow-lg">
           <p className="truncate px-2 font-semibold" title={prFile?.path ?? filePath ?? fileName}>{fileName}</p>
           <p className="mb-2 px-2 text-xs text-muted">{dirty ? 'Unsaved · ' : ''}{criticLabel}</p>
           <div className="grid" onClick={(e) => e.currentTarget.parentElement?.hidePopover()}>
@@ -2067,6 +2076,26 @@ export function App() {
             <button onClick={() => void save()}>Save</button>
             <button onClick={() => setShowSettings(true)}>Settings…</button>
           </div>
+          {platform.checkForUpdate && (
+            <div className="mt-2 grid border-t border-line pt-2" role="status">
+              {updateState?.kind === 'ready' ? (
+                <>
+                  <button className="flex items-center gap-2 font-bold text-done" onClick={() => void installUpdate(updateState.update)}>
+                    <CircleArrowUp size={16} aria-hidden /> Restart for Stet {updateState.update.version}
+                  </button>
+                  <button onClick={() => void platform.openURL(`https://github.com/joelhans/stet/releases/tag/v${updateState.update.version}`)}>What’s new?</button>
+                </>
+              ) : (
+                <>
+                  {updateState?.kind === 'failed' && <p className="px-2 text-xs break-words text-warn">Could not update Stet: {updateState.error}</p>}
+                  {updateState?.kind === 'latest' && <p className="px-2 text-xs text-done">You have the newest Stet.</p>}
+                  <button disabled={updateState?.kind === 'checking'} onClick={() => void checkForUpdateNow()}>
+                    {updateState?.kind === 'checking' ? 'Checking for updates…' : 'Check for updates…'}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
         </div>
         {reader && place === 'Line' && (
           <LineReader {...reader} notes={shownNotes(notesState)} marginOpen={marginOpen} onToggleMargin={toggleMargin} lineRead={read.line === briefKey(brief)} />
@@ -2135,7 +2164,7 @@ export function App() {
 
       <main className="row-start-2 grid min-h-0">
         <div className="grid min-h-0 grid-rows-[auto_1fr]">
-          {(prNewer !== null || prMerged !== null || onDisk !== null || updateBar !== null || shownLoginBar !== null) && (
+          {(prNewer !== null || prMerged !== null || onDisk !== null || shownLoginBar !== null) && (
             <div>
               {shownLoginBar !== null && (
                 <div className="flex items-center gap-2.5 border-b border-line bg-caution/10 px-3.5 py-1.5 text-[13px]" role="status">
@@ -2152,42 +2181,6 @@ export function App() {
                     )}
                   </span>
                   <button onClick={() => setLoginDismissed(shownLoginBar)}>OK</button>
-                </div>
-              )}
-              {updateBar !== null && (
-                <div
-                  // An update that is ready, or none needed, is good news, so it is mint; checking and a failure keep the plain bar.
-                  className={`flex items-center gap-2.5 border-b border-line px-3.5 py-1.5 text-[13px] ${updateBar.kind === 'ready' || updateBar.kind === 'latest' ? 'bg-done-soft' : 'bg-accent-soft'}`}
-                  role="status"
-                >
-                  <span className="min-w-0 flex-1 truncate" title={updateBar.kind === 'failed' ? updateBar.error : undefined}>
-                    {updateBar.kind === 'checking' && 'Checking for updates…'}
-                    {updateBar.kind === 'ready' && (
-                      <>
-                        Stet {updateBar.update.version} is ready.{' '}
-                        <button
-                          className="border-0 bg-transparent p-0 text-done underline underline-offset-2 hover:border-0 hover:text-fg"
-                          onClick={() => void platform.openURL(`https://github.com/joelhans/stet/releases/tag/v${updateBar.update.version}`)}
-                        >
-                          What's new?
-                        </button>
-                      </>
-                    )}
-                    {updateBar.kind === 'latest' && 'You have the newest Stet.'}
-                    {updateBar.kind === 'failed' && `Could not update Stet: ${updateBar.error}`}
-                  </span>
-                  {updateBar.kind === 'ready' && (
-                    <button
-                      className="border-done bg-done text-white hover:border-done hover:opacity-90"
-                      onClick={() => void installUpdate(updateBar.update)}
-                      title="Asks about unsaved edits first"
-                    >
-                      Restart
-                    </button>
-                  )}
-                  {updateBar.kind !== 'checking' && (
-                    <button onClick={() => setUpdateBar(null)}>{updateBar.kind === 'ready' ? 'Later' : 'OK'}</button>
-                  )}
                 </div>
               )}
               {prNewer !== null && (

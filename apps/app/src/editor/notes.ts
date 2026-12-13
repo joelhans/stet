@@ -40,7 +40,11 @@ export function notesByLine(state: NotesState, doc: { lineAt(pos: number): { fro
     if (group) group.push(note)
     else groups.set(line, [note])
   }
-  return [...groups].sort((a, b) => a[0] - b[0]).map(([line, notes]) => ({ line, notes }))
+  // The pin, collapsed bubble and first selection should all lead with the same reader.
+  return [...groups].sort((a, b) => a[0] - b[0]).map(([line, notes]) => ({
+    line,
+    notes: notes.sort((a, b) => Number(b.status === 'open') - Number(a.status === 'open') || severityRank[a.severity] - severityRank[b.severity]),
+  }))
 }
 
 const severityRank: Record<Note['severity'], number> = { high: 0, medium: 1, low: 2 }
@@ -58,18 +62,17 @@ class PinMarker extends GutterMarker {
     return (
       other.selected === this.selected &&
       other.notes.length === this.notes.length &&
-      other.notes.every((n, i) => n.id === this.notes[i]!.id && n.kind === this.notes[i]!.kind && n.status === this.notes[i]!.status)
+      other.notes.every((n, i) => n.id === this.notes[i]!.id && n.reader === this.notes[i]!.reader && n.kind === this.notes[i]!.kind && n.status === this.notes[i]!.status)
     )
   }
   override toDOM(): HTMLElement {
-    const open = this.notes.filter((n) => n.status === 'open')
-    const settled = open.length === 0
-    const lead = [...(settled ? this.notes : open)].sort((a, b) => severityRank[a.severity] - severityRank[b.severity])[0]!
+    const lead = this.notes[0]!
+    const settled = lead.status !== 'open'
     const el = document.createElement('button')
     el.className = `mn-pin mn-${lead.kind}${this.selected ? ' mn-pin-selected' : ''}${settled ? ' mn-pin-settled' : ''}`
     el.type = 'button'
     el.dataset.noteIds = this.notes.map((n) => n.id).join(' ')
-    el.title = this.notes.length === 1 ? `${settled ? 'done' : lead.kind}: ${lead.body}` : `${this.notes.length} notes`
+    el.title = this.notes.length === 1 ? `${lead.reader ? `${lead.reader} · ` : ''}${settled ? 'done' : lead.kind}: ${lead.body}` : `${this.notes.length} notes`
     el.setAttribute('aria-label', el.title)
     if (settled) {
       el.append(createElement(Check, { width: 20, height: 20, 'stroke-width': 2, 'aria-hidden': 'true' }))
@@ -79,9 +82,19 @@ class PinMarker extends GutterMarker {
       svg.setAttribute('viewBox', '0 0 64 48')
       svg.setAttribute('aria-hidden', 'true')
       svg.classList.add('witness-eye')
-      const eye = document.createElementNS('http://www.w3.org/2000/svg', 'use')
-      eye.setAttribute('href', `#line-eye-${lead.id.charCodeAt(0) % 4}`)
-      svg.append(eye)
+      if (lead.reader) {
+        const eye = document.createElementNS('http://www.w3.org/2000/svg', 'use')
+        eye.setAttribute('href', `#line-eye-${lead.reader}`)
+        svg.append(eye)
+      } else {
+        // Offline checks and older notes have no individual reader.
+        const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle')
+        dot.setAttribute('cx', '32')
+        dot.setAttribute('cy', '24')
+        dot.setAttribute('r', '10')
+        dot.setAttribute('fill', 'currentColor')
+        svg.append(dot)
+      }
       el.append(svg)
     }
     if (this.notes.length > 1) {

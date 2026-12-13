@@ -1,7 +1,8 @@
 import { findQuote, offersWording, overTarget, wordCount, wordingOffered, type Brief, type BriefField, type Impression } from '@stet/core'
 import type { JsonSchema, ModelClient } from './client.js'
 import { contextText, lookupRule, turnText, type DiscussionMessage } from './discuss.js'
-import { briefToText, lengthToText } from './prompts.js'
+import { attribution, briefToText, lengthToText } from './prompts.js'
+import { parseReader, readerSchema } from './schemas.js'
 
 /** What brought the reader into a point's conversation this turn. */
 export type PointWhy =
@@ -168,6 +169,8 @@ export async function pointTurn(
   return msg
 }
 
+const heldAttribution = attribution('set heldReader for the move in held, or leave it empty when held is empty.')
+
 export const RESCORE_INSTRUCTIONS = `You are the reader who wrote a critique letter on a draft. The writer has since worked through some of its points. Read the draft as it is now, against the brief and your letter, and give it the score it earns now, one sentence for your overall impression, and, below 5, what holds it there.
 
 Rules you never break:
@@ -177,18 +180,21 @@ Rules you never break:
 - When the writer asked this pass for something, the score also answers that: while the draft falls short of what they asked, it is at most 4, and held names what is left of it. A length is counted for you; trust the count.
 - A point marked done counts as far as the draft really changed. With every point done, the score stays where it was only if a gap the points never named remains, and then held must name it.
 - held: below 5, the one thing that keeps the piece at this score, in one sentence of about eighteen words that leads with the move to try (cut, move, add, show, decide) and says what it gains the reader. At 3 it is the major gap; at 4, the one specific change. At 5, empty.
-- The sentence is under twenty-five words and says how the piece comes across now.`
+- The sentence is under twenty-five words and says how the piece comes across now.
+
+${heldAttribution}`
 
 export const rescoreSchema: JsonSchema = {
   name: 'rescore',
   schema: {
     type: 'object',
     additionalProperties: false,
-    required: ['score', 'summary', 'held'],
+    required: ['score', 'summary', 'held', 'heldReader'],
     properties: {
       score: { type: 'integer', minimum: 1, maximum: 5 },
       summary: { type: 'string', description: 'One sentence, under twenty-five words.' },
       held: { type: 'string', description: 'Below 5: the one move that would raise the score, about eighteen words, never wording. At 5: empty.' },
+      heldReader: { type: 'string', enum: [...readerSchema.enum, ''] },
     },
   },
 }
@@ -210,7 +216,7 @@ export async function rescore(
     target?: number
     signal?: AbortSignal
   },
-): Promise<Pick<Impression, 'score' | 'summary' | 'held'>> {
+): Promise<Pick<Impression, 'score' | 'summary' | 'held' | 'heldReader'>> {
   const words = wordCount(opts.doc)
   const over = opts.target === undefined ? 0 : overTarget(words, opts.target)
   const asked = opts.focus?.trim()
@@ -228,7 +234,7 @@ export async function rescore(
     input: [{ role: 'user', content: `## Brief\n${briefToText(opts.brief)}\n\n${asked}## Your letter\n${letter}\n\n## Draft\n${opts.doc}` }],
     schema: rescoreSchema,
     signal: opts.signal,
-  })) as { score?: unknown; summary?: unknown; held?: unknown } | null
+  })) as { score?: unknown; summary?: unknown; held?: unknown; heldReader?: unknown } | null
   const scored = typeof raw?.score === 'number' ? Math.round(raw.score) : NaN
   const summary = typeof raw?.summary === 'string' ? raw.summary.trim() : ''
   if (!(scored >= 1 && scored <= 5) || !summary) throw new Error('the reader gave no score')
@@ -240,7 +246,9 @@ export async function rescore(
   // What holds a score below 5 is a move, never wording; one that hands over words is left out.
   const given = typeof raw?.held === 'string' ? raw.held.trim() : ''
   const held = given && !offersWording(corpus, given) ? given : over ? `Cut about ${over} more words to reach about ${opts.target}, starting with the largest section or tangent the reader can do without.` : ''
-  return { score: score as Impression['score'], summary: said, held: score < 5 && held ? held : undefined }
+  const previous = held === opts.impression.held ? opts.impression.heldReader : undefined
+  const heldReader = score < 5 && held && held === given ? previous ?? parseReader(raw?.heldReader) : undefined
+  return { score: score as Impression['score'], summary: said, held: score < 5 && held ? held : undefined, heldReader }
 }
 
 export const SCORE_INSTRUCTIONS = `You are the reader of a draft, coaching its writer through a plan of Shape passes you agreed on together. Score how far the draft has come on one of those passes: what it reads for, and its points, are below. Give the score, one sentence on how the draft does on this pass, and, below 5, what is left of this pass.
@@ -250,7 +258,9 @@ Rules you never break:
 - Score this pass only, never the whole piece. What the other passes of the plan cover (listed below) waits for them: it never lowers this score, and neither the sentence nor held mentions it. Typos, grammar, spelling, and sentence polish wait for Line and never count either.
 - The scale, for this pass: 1 nothing it asks for is in the draft yet; 2 a start, most of it still to do; 3 about half there, a major part still missing; 4 nearly there, one thing it asks for still falls short; 5 the draft does what this pass asks for. A point marked done counts as far as the draft really changed. When every point is done and the draft does what they asked, the score is 5; do not hold it back for anything the pass never asked. A length is counted for you; trust the count.
 - held: below 5, what is left of this pass, in one sentence of about eighteen words that leads with the move to try. It is one of the pass's points still to do, or the part of a done point the draft has not yet carried out. At 5, empty.
-- The sentence is under twenty-five words and says how the draft does on this pass now.`
+- The sentence is under twenty-five words and says how the draft does on this pass now.
+
+${heldAttribution}`
 
 /**
  * A planned pass's score: one small call judging only how far the draft
@@ -270,7 +280,7 @@ export async function scorePass(
     target?: number
     signal?: AbortSignal
   },
-): Promise<Pick<Impression, 'score' | 'summary' | 'held'>> {
+): Promise<Pick<Impression, 'score' | 'summary' | 'held' | 'heldReader'>> {
   const words = wordCount(opts.doc)
   const over = opts.target === undefined ? 0 : overTarget(words, opts.target)
   const others = opts.others?.length ? `\n\n## The plan's other passes (not scored here)\n${opts.others.map((o) => `- ${o}`).join('\n')}` : ''
@@ -280,7 +290,7 @@ export async function scorePass(
     input: [{ role: 'user', content: `## Brief\n${briefToText(opts.brief)}\n\n## The pass\n${pass}\n\n## Draft\n${opts.doc}` }],
     schema: rescoreSchema,
     signal: opts.signal,
-  })) as { score?: unknown; summary?: unknown; held?: unknown } | null
+  })) as { score?: unknown; summary?: unknown; held?: unknown; heldReader?: unknown } | null
   const scored = typeof raw?.score === 'number' ? Math.round(raw.score) : NaN
   const summary = typeof raw?.summary === 'string' ? raw.summary.trim() : ''
   if (!(scored >= 1 && scored <= 5) || !summary) throw new Error('the reader gave no score')
@@ -289,5 +299,6 @@ export async function scorePass(
   const corpus = [opts.doc, briefToText(opts.brief), pass].join('\n')
   const given = typeof raw?.held === 'string' ? raw.held.trim() : ''
   const held = given && !offersWording(corpus, given) ? given : ''
-  return { score: score as Impression['score'], summary: offersWording(corpus, summary) ? 'Scored against this pass.' : summary, held: score < 5 && held ? held : undefined }
+  const heldReader = score < 5 && held ? parseReader(raw?.heldReader) : undefined
+  return { score: score as Impression['score'], summary: offersWording(corpus, summary) ? 'Scored against this pass.' : summary, held: score < 5 && held ? held : undefined, heldReader }
 }

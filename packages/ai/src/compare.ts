@@ -1,6 +1,7 @@
-import { findQuote, offersWording, MAX_POINTS, type Brief } from '@stet/core'
+import { findQuote, offersWording, MAX_POINTS, type Brief, type ReaderName } from '@stet/core'
 import type { JsonSchema, ModelClient } from './client.js'
-import { briefToText, guideToText } from './prompts.js'
+import { attribution, briefToText, guideToText } from './prompts.js'
+import { parseReader, readerSchema } from './schemas.js'
 
 /** How the new draft did on one ask of the feedback it answers. */
 export type DraftVerdict = 'met' | 'partly' | 'not'
@@ -21,6 +22,7 @@ export interface Finding {
 /** A point to work on the new draft: where it lands there (`quotes`), and for something lost, where it was in the old one (`was`). */
 export interface ComparePoint extends Finding {
   was: string[]
+  reader?: ReaderName
 }
 
 /** The comparison letter: the new draft read against the last one and the feedback it answers. */
@@ -59,7 +61,9 @@ Report:
 - lost: what the old draft did well (the letters' "what works", or what you see) that the new draft no longer does, each one short sentence, with the old draft's passages verbatim. Nothing lost: none.
 - added: at most ${MAX_ADDED} problems the new draft has that the old one did not, each one short sentence, with the new draft's passages verbatim. Not a fresh critique: only what the rewrite introduced.
 - points: what to work next on the new draft, in the order to work it, at most ${MAX_COMPARE_POINTS}: every ask not met or partly met, everything lost, every new problem. Each is one sentence of about eighteen words that leads with the move and says what it gains the reader. Give quotes (passages of the new draft, verbatim) and was (passages of the old draft it recalls, verbatim, for something lost; otherwise none).
-- Copy every passage exactly, including punctuation; a sentence or a phrase. Old-draft passages only in lost and was; new-draft passages everywhere else.`
+- Copy every passage exactly, including punctuation; a sentence or a phrase. Old-draft passages only in lost and was; new-draft passages everywhere else.
+
+${attribution('set reader on each point.')}`
 
 const finding = (old: boolean) => ({
   type: 'object',
@@ -101,11 +105,12 @@ export const compareSchema: JsonSchema = {
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['text', 'quotes', 'was'],
+          required: ['text', 'quotes', 'was', 'reader'],
           properties: {
             text: { type: 'string', description: 'One sentence leading with the move. Never wording.' },
             quotes: { type: 'array', items: { type: 'string' }, description: 'Verbatim passages of the new draft.' },
             was: { type: 'array', items: { type: 'string' }, description: 'Verbatim passages of the old draft it recalls, or none.' },
+            reader: readerSchema,
           },
         },
       },
@@ -171,7 +176,7 @@ export async function compareDrafts(
         : list(raw.points)
             .flatMap((o) => {
               const text = clean(o.text)
-              return text ? [{ text, quotes: found(opts.after, o.quotes), was: found(opts.before, o.was) }] : []
+              return text ? [{ text, quotes: found(opts.after, o.quotes), was: found(opts.before, o.was), reader: parseReader(o.reader) }] : []
             })
             .slice(0, MAX_COMPARE_POINTS),
   }

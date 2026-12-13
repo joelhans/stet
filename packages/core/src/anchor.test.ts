@@ -39,6 +39,12 @@ describe('anchorDrafts', () => {
     ])
   })
 
+  it('keeps the first reader across rereads, but never attributes mechanical checks', () => {
+    const previous = anchorDrafts(doc, [{ ...quoted, reader: 'Kit' }])
+    expect(anchorDrafts(doc, [{ ...quoted, reader: 'Pip' }], previous)).toEqual(previous)
+    expect(anchorDrafts(doc, [{ ...quoted, mechanical: true }], previous)[0]!.reader).toBeUndefined()
+  })
+
   it('carries a dismissal forward when the same note is raised again', () => {
     const previous: Note[] = [
       { ...quoted, id: noteId(quoted), anchor: { from: 6, to: 10 }, status: 'dismissed' },

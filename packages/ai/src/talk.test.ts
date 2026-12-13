@@ -17,8 +17,8 @@ const plan = async (o: Record<string, unknown>, brief: Brief | null = BRIEF) => 
 
 describe('proposePlan', () => {
   it('keeps a point whose passage is not in the draft, without the passage', async () => {
-    const p = await plan({ passes: [{ label: 'Evidence', focus: 'The numbers', points: [{ text: 'Swap the chart for a total.', quotes: ['Meetings by week, 2021 to 2026.', 'Meetings per person'] }] }] })
-    expect(p.passes[0]!.points).toEqual([{ text: 'Swap the chart for a total.', quotes: ['Meetings by week, 2021 to 2026.'] }])
+    const p = await plan({ passes: [{ label: 'Evidence', focus: 'The numbers', points: [{ text: 'Swap the chart for a total.', quotes: ['Meetings by week, 2021 to 2026.', 'Meetings per person'], reader: 'Kit' }] }] })
+    expect(p.passes[0]!.points).toEqual([{ text: 'Swap the chart for a total.', quotes: ['Meetings by week, 2021 to 2026.'], reader: 'Kit' }])
   })
 
   it('drops a point that hands over wording, and a pass left with none', async () => {

@@ -1,7 +1,7 @@
 import { findQuote } from './anchor.js'
 import type { BriefField } from './brief.js'
 import { atDepth, type LetterPoint } from './depth.js'
-import { hashId, isClosed, type Note, type Range } from './note.js'
+import { hashId, isClosed, type Note, type Range, type ReaderName } from './note.js'
 
 /**
  * A Shape point: one thing that would raise the piece, from a Stet read or
@@ -9,6 +9,7 @@ import { hashId, isClosed, type Note, type Range } from './note.js'
  * it can bear on several places, and it is never drawn as a pin.
  */
 export interface Point {
+  reader?: ReaderName
   /** Stable, so its conversation (keyed by id) survives. A point from an old note keeps the note's id. */
   id: string
   /** What would raise the piece, addressed to the writer. Never wording. */
@@ -36,9 +37,10 @@ export interface Spot {
 
 /** Points from a letter, in its order. Spots start unplaced; `anchorSpots` finds them in the draft. The id is the text's, so the same point read again keeps its status. */
 export const pointsFromLetter = (points: LetterPoint[]): Point[] =>
-  points.map(({ text, quotes, brief }) => ({
+  points.map(({ text, quotes, brief, reader }) => ({
     id: hashId(`move\u0000${text}`),
     text,
+    ...(reader ? { reader } : {}),
     status: 'open',
     spots: quotes.map((quote) => ({ quote, anchor: null })),
     ...(brief ? { brief } : {}),
@@ -53,6 +55,7 @@ export function pointFromNote(note: Note): Point {
   return {
     id: note.id,
     text: note.body,
+    ...(note.reader ? { reader: note.reader } : {}),
     status: isClosed(note) ? 'done' : 'open',
     spots: note.quote ? [{ quote: note.quote, anchor: note.anchor }] : [],
     from: 'note',
@@ -70,7 +73,10 @@ export const isShapeReading = (note: Note): boolean => atDepth(note.kind, 'shape
  */
 export function withLetter(points: Point[], letter: LetterPoint[]): Point[] {
   const before = new Map(points.map((p) => [p.id, p]))
-  const fromMoves = pointsFromLetter(letter).map((p) => ({ ...p, status: before.get(p.id)?.status ?? p.status }))
+  const fromMoves = pointsFromLetter(letter).map((p) => {
+    const old = before.get(p.id)
+    return old ? { ...p, status: old.status, reader: old.reader ?? p.reader } : p
+  })
   return [...fromMoves, ...points.filter((p) => p.from === 'note' && !fromMoves.some((m) => m.id === p.id))]
 }
 

@@ -18,13 +18,13 @@ describe('compareDrafts', () => {
       answered: [{ ask: 'Tell it as a story of the journey.', verdict: 'met', quotes: ['By 2014 we had learned why that was a mistake.', 'Guest checkout is bad for the shop.'] }],
       lost: [{ text: 'The fraud check showed how the fraud is stopped.', quotes: ['The fraud check blocks stolen cards before an order ships.', 'We launched guest checkout in 2013.'] }],
       added: [{ text: 'The 2013 launch is never explained.', quotes: ['We launched guest checkout in 2013.', 'The fraud check blocks stolen cards before an order ships.'] }],
-      points: [{ text: 'Bring back how the fraud check stops fraud, so the story has proof.', quotes: ['We refunded 412 orders last quarter.'], was: ['The fraud check blocks stolen cards before an order ships.', 'By 2014 we had learned why that was a mistake.'] }],
+      points: [{ text: 'Bring back how the fraud check stops fraud, so the story has proof.', quotes: ['We refunded 412 orders last quarter.'], was: ['The fraud check blocks stolen cards before an order ships.', 'By 2014 we had learned why that was a mistake.'], reader: 'Moss' }],
     })
     expect(c.answered).toEqual([{ ask: 'Tell it as a story of the journey.', verdict: 'met', quotes: ['By 2014 we had learned why that was a mistake.'] }])
     expect(c.lost[0]!.quotes).toEqual(['The fraud check blocks stolen cards before an order ships.'])
     expect(c.added[0]!.quotes).toEqual(['We launched guest checkout in 2013.'])
     expect(c.points).toEqual([
-      { text: 'Bring back how the fraud check stops fraud, so the story has proof.', quotes: ['We refunded 412 orders last quarter.'], was: ['The fraud check blocks stolen cards before an order ships.'] },
+      { text: 'Bring back how the fraud check stops fraud, so the story has proof.', quotes: ['We refunded 412 orders last quarter.'], was: ['The fraud check blocks stolen cards before an order ships.'], reader: 'Moss' },
     ])
   })
 

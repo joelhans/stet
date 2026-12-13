@@ -1,13 +1,13 @@
 import { Eye } from './Witness.js'
 
-export function Wordmark({ reading, className = '' }: { reading: boolean; className?: string }) {
+export function Wordmark({ reading, asleep, className = '' }: { reading: boolean; asleep?: boolean; className?: string }) {
   return (
     <span className={`inline-flex flex-col items-center leading-none select-none ${className}`} aria-label={reading ? 'Stet, reading' : 'Stet'}>
       <span className="text-[21px] font-extrabold tracking-[-0.065em]" aria-hidden="true">
         stet
       </span>
       <span className="witness-signature flex items-center gap-[2px]" aria-hidden="true"
-        data-state={reading ? 'reading' : 'awake'}>
+        data-state={reading ? 'reading' : asleep ? 'asleep' : 'awake'}>
         <span className="size-1 rounded-full bg-accent" />
         <Eye />
         <span className="size-1 rounded-full bg-accent" />

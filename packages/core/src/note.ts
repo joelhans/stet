@@ -1,3 +1,6 @@
+export const READERS = ['Moss', 'Pip', 'Lou', 'Kit'] as const
+export type ReaderName = (typeof READERS)[number]
+
 export const NOTE_KINDS = ['purpose', 'audience', 'flow', 'clarity', 'question', 'copy'] as const
 export type NoteKind = (typeof NOTE_KINDS)[number]
 
@@ -16,6 +19,7 @@ export interface Range {
  * has no field to put it in.
  */
 export interface Draft {
+  reader?: ReaderName
   kind: NoteKind
   severity: Severity
   /** Verbatim text the note refers to. Empty for a whole-document note. */

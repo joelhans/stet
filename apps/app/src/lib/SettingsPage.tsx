@@ -101,7 +101,7 @@ export function SettingsPage({ settings, onSave, onClose, fileName, onResetFile 
       icon: Palette,
       summary: `${paletteLabel(draft.palette)} · ${draft.draftFont.face === 'custom' ? draft.draftFont.custom.trim() || 'Default' : DRAFT_FACES.find((f) => f.id === draft.draftFont.face)!.label} · ${draft.draftFont.size}px`,
     },
-    { id: 'witness', label: 'Witness', icon: Eye, summary: draft.quartet.map((reader) => reader.name).join(' · ') },
+    { id: 'witness', label: 'Meet your readers', icon: Eye, summary: draft.quartet.map((reader) => reader.name).join(' · ') },
     ...(fileName ? [{ id: 'file' as const, label: 'This file', icon: FileText, summary: fileName }] : []),
   ]
 
@@ -287,8 +287,17 @@ export function SettingsPage({ settings, onSave, onClose, fileName, onResetFile 
             )}
 
             {category === 'witness' && (
-              <Section title="Witness">
+              <Section title="Meet your readers">
                 <WitnessPicker value={draft.quartet} onChange={(quartet) => setDraft({ ...draft, quartet })} />
+                {platform.setDockIcon && (
+                  <label className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
+                    <span><strong>In your Dock</strong><span className="block text-xs text-muted">While Stet is running on this Mac.</span></span>
+                    <select value={draft.dockReader ?? ''} onChange={e => setDraft({ ...draft, dockReader: draft.quartet.find(r => r.name === e.target.value)?.name })}>
+                      <option value="">Original</option>
+                      {draft.quartet.map(r => <option key={r.name} value={r.name}>{r.name} · {r.look}</option>)}
+                    </select>
+                  </label>
+                )}
               </Section>
             )}
 

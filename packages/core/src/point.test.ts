@@ -62,6 +62,14 @@ describe('notesIntoPoints', () => {
 const letter = (...texts: string[]) => texts.map((text) => ({ text, quotes: [] }))
 
 describe('withLetter', () => {
+  it('keeps the first reader of an identical point and accepts a reader for an unattributed one', () => {
+    const move = { text: 'Show who was affected.', quotes: [] }
+    const legacy = pointsFromLetter([move])
+    const first = withLetter(legacy, [{ ...move, reader: 'Lou' }])
+    expect(first[0]).toMatchObject({ id: legacy[0]!.id, reader: 'Lou' })
+    expect(withLetter(first, [{ ...move, reader: 'Pip' }])).toEqual(first)
+  })
+
   it('follows the new letter, keeps the status of a point it repeats, and keeps points from notes', () => {
     const [keep, drop] = pointsFromLetter(letter('Keep this move.', 'Drop this move.'))
     const fromNote = { id: 'n', text: 'From a note.', status: 'open' as const, spots: [], from: 'note' as const }

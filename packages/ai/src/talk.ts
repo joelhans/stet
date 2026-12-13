@@ -1,7 +1,8 @@
 import { findQuote, MAX_POINTS, offersWording, type Brief, type LetterPoint } from '@stet/core'
 import type { JsonSchema, ModelClient } from './client.js'
 import { lookupRule, turnText, type DiscussionMessage } from './discuss.js'
-import { briefToText } from './prompts.js'
+import { attribution, briefToText } from './prompts.js'
+import { parseReader, readerSchema } from './schemas.js'
 
 /** The most passes a plan holds; each holds at most `MAX_POINTS` points. */
 export const MAX_PLAN_PASSES = 3
@@ -121,15 +122,18 @@ Rules you never break:
 - why: one sentence on why this order.
 - brief: for each part of the brief (purpose, audience, promise, flow) that the conversation settled differently from what the brief says, one sentence naming what it says and what you two settled, like "Your brief says it's for engineers choosing a meeting format; you've settled on managers who stopped running standups around 2021." Never a part the brief leaves empty, and never wording for the brief. With no brief, none.
 - rewrite: true only when the conversation landed on a different piece (a new thesis, telling, or structure the whole draft would rebuild around), not changes in places; then say why in one sentence in rewriteWhy, never wording. Otherwise false and rewriteWhy empty. Plan the passes either way.
-- reply: one or two sentences to the writer introducing the plan; when the writer asked for a change to an earlier plan, say what moved.`
+- reply: one or two sentences to the writer introducing the plan; when the writer asked for a change to an earlier plan, say what moved.
+
+${attribution('set reader on each planned point.')}`
 
 const planPoint = {
   type: 'object',
   additionalProperties: false,
-  required: ['text', 'quotes'],
+  required: ['text', 'quotes', 'reader'],
   properties: {
     text: { type: 'string', description: 'One sentence of about eighteen words, leading with the move. Never wording.' },
     quotes: { type: 'array', items: { type: 'string' }, description: 'Verbatim passages of the draft it bears on, or none.' },
+    reader: readerSchema,
   },
 }
 
@@ -208,7 +212,7 @@ export async function proposePlan(
           const text = clean(str(q?.text))
           if (!text) return []
           const quotes = (Array.isArray(q!.quotes) ? q!.quotes : []).filter((s): s is string => typeof s === 'string' && s.trim() !== '' && findQuote(opts.doc, s) !== null)
-          return [{ text, quotes }]
+          return [{ text, quotes, reader: parseReader(q!.reader) }]
         })
         .slice(0, MAX_POINTS)
       return label && points.length ? [{ label, focus: clean(str(o!.focus)) || label, points }] : []

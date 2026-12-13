@@ -14,7 +14,7 @@ import { check } from '@tauri-apps/plugin-updater'
 import { relaunch } from '@tauri-apps/plugin-process'
 import type { CommandRequest, CommandResult, CommandRunner } from '@stet/core'
 import type { FileSystem, KeyValueStore, OpenedFile, Platform } from './index.js'
-import { tauriMenu } from './tauriMenu.js'
+import { mac, tauriMenu } from './tauriMenu.js'
 
 const FILTERS = [{ name: 'Markdown', extensions: ['md', 'mdx', 'markdown'] }]
 const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path
@@ -82,6 +82,7 @@ export const tauriPlatform: Platform = {
   },
   openURL: (url) => openUrl(url),
   menu: tauriMenu(),
+  ...(mac ? { setDockIcon: (png: number[] | null) => invoke<void>('set_dock_icon', { png }) } : {}),
   onWindowClose(mayClose) {
     void getCurrentWindow().onCloseRequested(async (e) => {
       if (!(await mayClose())) e.preventDefault()
@@ -89,7 +90,7 @@ export const tauriPlatform: Platform = {
   },
   // Downloaded as soon as it is found, so Restart only has to install. On
   // Windows the installer closes the app itself and starts it again.
-  async checkForUpdate() {
+  checkForUpdate: import.meta.env.DEV ? null : async () => {
     const update = await check()
     if (!update) return null
     await update.download()

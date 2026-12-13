@@ -32,8 +32,8 @@ describe('settings', () => {
   it('round-trips source mode, the palette and a customized quartet', async () => {
     const settings = await loadSettings()
     const quartet = settings.quartet.map((reader) => ({ ...reader, locked: true }))
-    await saveSettings({ ...settings, liveMarkdown: false, palette: 'periwinkle', quartet })
-    expect(await loadSettings()).toMatchObject({ liveMarkdown: false, palette: 'periwinkle', quartet })
+    await saveSettings({ ...settings, liveMarkdown: false, palette: 'periwinkle', quartet, dockReader: 'Lou' })
+    expect(await loadSettings()).toMatchObject({ liveMarkdown: false, palette: 'periwinkle', quartet, dockReader: 'Lou' })
   })
 
   it('repairs a malformed quartet once and rejects unknown appearance choices', async () => {

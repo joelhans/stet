@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { isClosed, type Note } from '@stet/core'
+import { isClosed, type Note, type ReaderName } from '@stet/core'
 import { AlertCircle, RotateCcw } from 'lucide-react'
 import { currentPoint, isReady, passDone, type ShapePass } from './sessionStore.js'
 import { PassMark } from './ShapeCard.js'
@@ -11,6 +11,7 @@ export type Place = (typeof places)[number]
 
 interface ReadingProps {
   quartet: Quartet
+  active?: ReaderName
   busy: boolean
   reading: boolean
   error: { label: string; text: string } | null
@@ -34,7 +35,7 @@ export function LineReader(p: ReadingProps & { notes: Note[]; marginOpen: boolea
   const ready = p.lineRead && !p.reading && !p.error && p.notes.every(isClosed)
   return (
     <div className="flex items-center gap-1 text-xs font-semibold text-muted">
-      <div className="w-[min(12vw,130px)]"><Witness line quartet={p.quartet} busy={p.busy} asleep={ready} /></div>
+      <div className="w-[min(12vw,130px)]"><Witness line active={p.active} quartet={p.quartet} busy={p.busy} asleep={ready} /></div>
       <button className="quiet-action" aria-pressed={p.marginOpen} title="Show or hide all notes (⌘⇧M)" onClick={p.onToggleMargin}>
         {p.marginOpen ? 'Hide notes' : ready ? 'Ready to publish' : open ? `Show ${open} ${open === 1 ? 'note' : 'notes'}` : '0 notes'}
       </button>
@@ -66,7 +67,7 @@ export function Reader(p: ReaderProps) {
       <div className="absolute inset-y-0 -left-1.5 w-3 cursor-col-resize hover:bg-line/30" role="separator" aria-orientation="vertical" aria-label="Resize the reader" onPointerDown={p.onResize} />
       <div className="shrink-0 px-4 pt-5">
         <div className="w-[min(60%,29vh,230px)]">
-          <Witness quartet={p.quartet} busy={p.busy} comparing={p.comparing} asleep={showPass && finished} />
+          <Witness active={p.active} quartet={p.quartet} busy={p.busy} comparing={p.comparing} asleep={showPass && finished} />
         </div>
         {showPass && (
           <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-semibold text-muted">

@@ -826,6 +826,7 @@ export function ShapeCard(p: ShapeCardProps) {
         >
           <PointMark done={x.status === 'done'} here={false} />
           <span className={x.status === 'done' ? 'text-muted' : ''}>
+            {x.reader && <span className="mr-1.5 text-xs font-extrabold text-accent-deep">{x.reader}</span>}
             {x.brief && <BriefTag field={x.brief} />}
             {x.text}
           </span>
@@ -1162,7 +1163,8 @@ export function ShapeCard(p: ShapeCardProps) {
 
   const pointFace = onPoint && (
     <>
-      <p className="reader-question mt-3">
+      {point.reader && <p className="mt-3 mb-1 text-sm font-extrabold text-accent-deep">{point.reader}</p>}
+      <p className={`reader-question ${point.reader ? 'mt-0' : 'mt-3'}`}>
         {point.status === 'done' && <Check size={13} strokeWidth={3} className="mr-1 inline align-[-1px] text-done" aria-label="Done" />}
         {point.brief && <BriefTag field={point.brief} />}
         {point.text}

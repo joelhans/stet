@@ -26,6 +26,11 @@
   transform: var(--pose) var(--build);
 }
 
+.witness.portrait { width: 46px; flex: none; }
+.witness.portrait .witness-eye { width: 100%; }
+.witness .witness-eye[data-active='false'] { opacity: .48; scale: .83; }
+.witness .witness-eye[data-active='true'] { translate: 0 -9%; scale: 1.12; }
+
 .witness-eye:nth-child(1) { --pose: rotate(-12deg) scale(.98); }
 .witness-eye:nth-child(2) { --pose: translateY(-8%) rotate(-5deg) scale(1.12); }
 .witness-eye:nth-child(3) { --pose: translateY(4%) rotate(5deg) scale(.88); }
@@ -39,11 +44,12 @@
 .witness-gaze { transform: translate(-4px, 1px); }
 .witness[data-comparing='true'] .witness-eye:nth-child(n+3) .witness-gaze { transform: translate(4px, 1px); }
 .witness-sleep { opacity: 0; }
-.witness[data-state='asleep'] .witness-awake { opacity: 0; }
-.witness[data-state='asleep'] .witness-sleep { opacity: 1; }
+:is(.witness, .witness-signature)[data-state='asleep'] .witness-awake { opacity: 0; }
+:is(.witness, .witness-signature)[data-state='asleep'] .witness-sleep { opacity: 1; }
 
 /* No ticking clock at rest. A click restarts the wink even during a read. */
 @media (prefers-reduced-motion: no-preference) {
+  .witness .witness-eye { transition: opacity 200ms, scale 280ms cubic-bezier(.25,.9,.3,1.5), translate 220ms; }
   .reader .witness-gaze { transition: transform 180ms ease-out var(--lag); }
   .reader:has(textarea:focus) .witness[data-state='awake'] .witness-gaze { transform: translate(2px, 6px); }
   .reader:has(textarea:focus) .witness[data-state='awake'] .witness-eye:nth-child(n+3) .witness-gaze { transform: translate(-3px, 6px); }

@@ -6,6 +6,31 @@ mod commands;
 
 use tauri::Manager;
 
+// Keep this command synchronous: Tauri runs it on the main thread, as AppKit requires.
+#[cfg(target_os = "macos")]
+#[tauri::command]
+fn set_dock_icon(png: Option<Vec<u8>>) -> Result<(), &'static str> {
+    use objc2::{AnyThread, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
+
+    let main = MainThreadMarker::new().ok_or("Dock icons require the main thread")?;
+    // `tauri dev` launches a bare executable, so it has no bundle icon to restore.
+    let bytes = png.as_deref().or_else(|| {
+        tauri::is_dev().then_some(include_bytes!("../icons/source-macos.png").as_slice())
+    });
+    let image = match bytes {
+        Some(bytes) => Some(
+            NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(bytes))
+                .ok_or("Could not decode the Dock icon")?,
+        ),
+        None => None,
+    };
+    // SAFETY: AppKit explicitly accepts nil to restore the original application icon.
+    unsafe { NSApplication::sharedApplication(main).setApplicationIconImage(image.as_deref()) };
+    Ok(())
+}
+
 /// The app was called Marginalia before it was Stet. Its store lived under the
 /// old identifier; on first launch of Stet, bring it across so nobody loses
 /// their notes and conversations to a rename.
@@ -67,6 +92,8 @@ pub fn run() {
             commands::run_command,
             commands::cancel_command,
             commands::detect_command,
+            #[cfg(target_os = "macos")]
+            set_dock_icon,
         ])
         .run(tauri::tauri_build_context!())
         .expect("error while running stet");

@@ -1,5 +1,5 @@
 import type { BriefField } from './brief.js'
-import type { NoteKind } from './note.js'
+import type { NoteKind, ReaderName } from './note.js'
 
 /**
  * The steps the writer takes with the reader, in the order an editor works.
@@ -79,12 +79,14 @@ export interface Impression {
   label?: string
   /** Set by a re-score below 5: the one thing that keeps the piece at its score now. Never wording. */
   held?: string
+  heldReader?: ReaderName
   /** Who the reader took the piece to be for and what they leave with, from the draft and what the brief says. The reader's reading, never saved as the brief. */
   readingFor?: string
 }
 
 /** One point in a letter: what to do, and verbatim passages of the draft it bears on (none when it is about the whole piece). */
 export interface LetterPoint {
+  reader?: ReaderName
   text: string
   quotes: string[]
   /** Set on a question about what the piece is for, which the draft leaves unclear: the part of the brief it asks about. These lead the letter's points. */

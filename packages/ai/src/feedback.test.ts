@@ -17,7 +17,7 @@ describe('splitFeedback', () => {
           points: [
             { text: 'Correct who commits the fraud: Dana says members, not guests.', quotes: ['So guest checkout is where the fraud lives.', 'guest checkout is where the risk lives'] },
             { text: 'Expand the fraud check into one anonymized order from flag to refund.', quotes: ['The fraud check blocks stolen cards before an order ships.'] },
-            { text: 'Decide whether to compare chargebacks with other shops.', quotes: [] },
+            { text: 'Decide whether to compare chargebacks with other shops.', quotes: [], reader: 'Pip' },
             { text: 'Find the stats on how fast refunds happen, which Dana could not.', quotes: [] },
             { text: '  ', quotes: [] },
           ],

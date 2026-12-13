@@ -1,6 +1,7 @@
 import { isProviderId, providerPreset, type ProviderId, type ResearchSources } from '@stet/ai'
 import { platform } from '../platform/index.js'
 import { readQuartet, type Quartet } from './quartet.js'
+import { READERS, type ReaderName } from '@stet/core'
 
 export interface Settings {
   provider: ProviderId
@@ -13,6 +14,7 @@ export interface Settings {
   theme: Theme
   palette: Palette
   quartet: Quartet
+  dockReader?: ReaderName
   liveMarkdown: boolean
   /** How the draft is set. The interface stays Manrope. */
   draftFont: DraftFont
@@ -84,7 +86,7 @@ export interface HouseGuide {
   text: string
 }
 
-// Concurrent launches of the startup effect share the first roll of the Witness.
+// Concurrent launches share one settings migration.
 let loading: Promise<Settings> | undefined
 export function loadSettings(): Promise<Settings> {
   return loading ??= readSettings().finally(() => { loading = undefined })
@@ -113,8 +115,9 @@ async function readSettings(): Promise<Settings> {
     draftFont: readFont(saved.draftFont),
     liveMarkdown: typeof saved.liveMarkdown === 'boolean' ? saved.liveMarkdown : true,
     quartet: readQuartet(saved.quartet),
+    dockReader: READERS.find(name => name === saved.dockReader),
   }
-  // Keep a generated quartet even if the writer never opens Settings.
+  // Persist the room even if the writer never opens Settings.
   if (JSON.stringify(settings.quartet) !== JSON.stringify(saved.quartet)) {
     await saveSettings(settings).catch((error) => console.error('Could not save the Witness', error))
   }

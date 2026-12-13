@@ -1,5 +1,6 @@
 import { Lock, LockOpen, Play, Shuffle, Square } from 'lucide-react'
 import { useId, useState, type CSSProperties } from 'react'
+import type { ReaderName } from '@stet/core'
 import { dressQuartet, looks, personalities, shuffleQuartet, type Look, type Quartet } from './quartet.js'
 import './witness.css'
 
@@ -44,7 +45,7 @@ function Iris({ look }: { look: Look }) {
 }
 
 /** Also used at signature size under the wordmark. */
-export function Eye({ look = 'Inky', reader, pinId }: { look?: Look; reader?: Quartet[number]; pinId?: string }) {
+export function Eye({ look = 'Inky', reader, pinId, active }: { look?: Look; reader?: Quartet[number]; pinId?: string; active?: boolean }) {
   const id = useId()
   const p = reader && personalities[reader.name]
   const d = look === 'Dots only' ? null : outline[look]
@@ -53,7 +54,7 @@ export function Eye({ look = 'Inky', reader, pinId }: { look?: Look; reader?: Qu
     '--build': `scale(${p.width}, ${p.height})`, '--pupil': p.pupil,
   } as CSSProperties
   return (
-    <svg className="witness-eye" style={style} aria-hidden="true" viewBox="0 0 64 48" strokeLinecap="round">
+    <svg className="witness-eye" data-reader={reader?.name} data-active={active} style={style} aria-hidden="true" viewBox="0 0 64 48" strokeLinecap="round">
       <g className="witness-lid" id={pinId}>
         {d ? (
           <>
@@ -85,8 +86,9 @@ export function Eye({ look = 'Inky', reader, pinId }: { look?: Look; reader?: Qu
   )
 }
 
-export function Witness({ quartet, busy, asleep, comparing, line }: {
+export function Witness({ quartet, busy, asleep, comparing, line, active }: {
   quartet: Quartet
+  active?: ReaderName
   busy?: boolean
   asleep?: boolean
   comparing?: boolean
@@ -94,11 +96,11 @@ export function Witness({ quartet, busy, asleep, comparing, line }: {
 }) {
   const [wink, setWink] = useState(0)
   return (
-    <button type="button" aria-label="Blink" className="witness"
+    <button type="button" aria-label="Blink" className="witness" data-active={active}
       data-state={busy ? 'reading' : asleep ? 'asleep' : 'awake'} data-comparing={comparing}
       onMouseDown={e => e.preventDefault()} onClick={() => setWink(n => n + 1)}>
       {quartet.map((reader, i) => (
-        <Eye key={`${i}-${reader.name}-${wink}`} reader={reader} look={reader.look} pinId={line ? `line-eye-${i}` : undefined} />
+        <Eye key={`${i}-${reader.name}-${wink}`} reader={reader} look={reader.look} active={active && reader.name === active} pinId={line ? `line-eye-${reader.name}` : undefined} />
       ))}
     </button>
   )
@@ -107,43 +109,55 @@ export function Witness({ quartet, busy, asleep, comparing, line }: {
 export function WitnessPicker({ value, onChange }: { value: Quartet; onChange: (value: Quartet) => void }) {
   const locked = value.every(reader => reader.locked)
   const [preview, setPreview] = useState(false)
+  const [selected, select] = useState<ReaderName>()
+  const target = value.find(r => r.name === selected)
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-4">
-        <div className="w-56 max-w-full">
-          <Witness quartet={value} busy={preview} />
-          <div className="mt-1 grid grid-cols-4">
-            {value.map((reader, i) => {
-              const Icon = reader.locked ? Lock : LockOpen
-              return (
-                <button type="button" key={i} aria-pressed={reader.locked} aria-label={`Lock ${reader.name}`}
-                  className="flex flex-col items-center gap-1 border-transparent bg-transparent px-1 text-xs text-muted hover:bg-wash aria-pressed:text-accent-deep"
-                  onClick={() => onChange(value.map((r, j) => i === j ? { ...r, locked: !r.locked } : r))}>
-                  <Icon size={13} />{reader.name}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-        <div className="grid gap-2">
-          <button type="button" disabled={locked} onClick={() => onChange(shuffleQuartet(value))} className="flex items-center gap-2 text-sm">
-            <Shuffle size={14} /> Shuffle
-          </button>
-          <button type="button" onClick={() => setPreview(!preview)} className="quiet-action text-xs font-semibold text-accent-deep">
-            {preview ? <Square size={13} /> : <Play size={13} />}{preview ? 'Stop preview' : 'Preview reading'}
-          </button>
-        </div>
+    <div className="space-y-4">
+      <p className="text-sm leading-relaxed text-muted">The same four read every draft. Pick a reader to change their look, or dress the whole room. Their feedback stays the same.</p>
+      <div className="grid grid-cols-2 gap-2">
+        {value.map(reader => {
+          const Icon = reader.locked ? Lock : LockOpen
+          return (
+            <div key={reader.name} className="relative">
+              <button type="button" aria-pressed={selected === reader.name} aria-label={`Choose ${reader.name}`}
+                className="h-full w-full rounded-2xl border-transparent bg-wash p-3.5 text-left hover:border-accent aria-pressed:border-accent aria-pressed:bg-accent-soft"
+                onClick={() => select(selected === reader.name ? undefined : reader.name)}>
+                <span className="flex items-center gap-2 pr-6">
+                  <span className="witness portrait" data-state={preview ? 'reading' : 'awake'}><Eye reader={reader} look={reader.look} /></span>
+                  <strong className="text-base font-extrabold tracking-tight">{reader.name}</strong>
+                </span>
+                <span className="mt-2 block leading-relaxed text-muted">{personalities[reader.name].about}</span>
+              </button>
+              <button type="button" aria-pressed={reader.locked} aria-label={`Lock ${reader.name}`} title="Keep this look when changing everyone or shuffling"
+                className="quiet-action absolute top-3 right-2 text-muted aria-pressed:text-accent-deep"
+                onClick={() => onChange(value.map(r => r === reader ? { ...r, locked: !r.locked } : r))}>
+                <Icon size={14} />
+              </button>
+            </div>
+          )
+        })}
       </div>
-      <p className="text-xs text-muted">Lock a favorite to keep their look and personality when you change styles or shuffle.</p>
+      <div className="flex flex-wrap items-center gap-2 font-bold text-accent-deep">
+        <button type="button" onClick={() => setPreview(!preview)} className="quiet-action">
+          {preview ? <Square size={13} /> : <Play size={13} />}{preview ? 'Stop preview' : 'Preview reading'}
+        </button>
+        <button type="button" disabled={locked} onClick={() => onChange(shuffleQuartet(value))} className="quiet-action"><Shuffle size={14} /> Shuffle looks</button>
+        <button type="button" className="quiet-action ml-auto" disabled={locked} onClick={() => onChange(value.map(r => r.locked ? r : { ...r, look: personalities[r.name].look }))}>Restore looks</button>
+      </div>
+      <div className="flex items-center justify-between">
+        <strong className="text-sm">{target ? `${target.name}’s look` : 'Everyone’s look'}</strong>
+        {target && <button type="button" className="quiet-action text-accent-deep" onClick={() => select(undefined)}>Dress everyone</button>}
+      </div>
       <div className="flex flex-wrap gap-2">
         {looks.map(look => (
-          <button type="button" key={look} disabled={locked} onClick={() => onChange(dressQuartet(value, look))}
-            aria-pressed={value.every(r => r.look === look || (!locked && r.locked))}
+          <button type="button" key={look} disabled={!target && locked} onClick={() => onChange(target ? value.map(r => r === target ? { ...r, look } : r) : dressQuartet(value, look))}
+            aria-pressed={target ? target.look === look : value.every(r => r.look === look || (!locked && r.locked))}
             className="flex items-center gap-2 text-xs aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-deep">
             <Eye look={look} />{look}
           </button>
         ))}
       </div>
+      <p className="text-xs text-muted">Lock a look to keep it when you shuffle, restore or dress everyone.</p>
     </div>
   )
 }

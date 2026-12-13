@@ -90,7 +90,13 @@ describe('rescore', () => {
   it('says what holds a score below 5, and nothing at 5', async () => {
     const held = 'Show one fraud case end to end, so the reader sees the cost instead of hearing it.'
     expect((await run({ score: 3, summary: 'Uneven still.', held })).held).toBe(held)
-    expect((await run({ score: 5, summary: 'Distinctly itself.', held })).held).toBeUndefined()
+    const next = await run({ score: 3, summary: 'Uneven still.', held, heldReader: 'Lou' })
+    expect(next.heldReader).toBe('Lou')
+    const again = await rescore(client({ ...next, heldReader: 'Moss' }), { doc: DOC, brief: null, impression: { ...impression, ...next }, points: [] })
+    expect(again.heldReader).toBe('Lou')
+    const done = await run({ score: 5, summary: 'Distinctly itself.', held, heldReader: 'Lou' })
+    expect(done.held).toBeUndefined()
+    expect(done.heldReader).toBeUndefined()
   })
 
   it('holds a draft over the length its pass asked for below 5, and says what is left', async () => {

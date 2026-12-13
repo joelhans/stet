@@ -10,7 +10,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getVersion } from '@tauri-apps/api/app'
 import type { AppMenu, MenuActions, MenuState } from './index.js'
 
-const mac = navigator.userAgent.includes('Mac')
+export const mac = navigator.userAgent.includes('Mac')
 const sep: PredefinedMenuItemOptions = { item: 'Separator' }
 
 interface Live {
@@ -83,7 +83,7 @@ export function tauriMenu(): AppMenu {
         ...(mac ? [sep, { item: 'Fullscreen' } as const] : []),
       ],
     })
-    const update = item('Check for updates…', undefined, (a) => a.checkForUpdate())
+    const update = import.meta.env.DEV ? [] : [item('Check for updates…', undefined, (a) => a.checkForUpdate())]
     // The first-run screen again: which CLI is signed in, and the sample draft.
     const welcome = item('Show welcome screen', undefined, (a) => a.welcome())
     // On macOS About and Check for updates sit in the app menu; elsewhere they end Help. The name and version are passed
@@ -102,14 +102,14 @@ export function tauriMenu(): AppMenu {
         },
       },
     }
-    const help = await Submenu.new({ text: 'Help', items: mac ? [welcome] : [welcome, update, sep, about] })
+    const help = await Submenu.new({ text: 'Help', items: mac ? [welcome] : [welcome, ...update, sep, about] })
     const menus: Submenu[] = [file, edit, view]
     if (mac) {
       const app = await Submenu.new({
         text: 'Stet',
         items: [
           { item: { About: null } },
-          update,
+          ...update,
           sep,
           settings,
           sep,
