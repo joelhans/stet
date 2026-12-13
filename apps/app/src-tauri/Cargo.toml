@@ -1,6 +1,6 @@
 [package]
 name = "stet"
-version = "0.8.1"
+version = "0.8.2"
 description = "A writing tool that reads and asks. It never writes."
 authors = ["Joel Hans"]
 license = "MIT"
