@@ -30,6 +30,7 @@ export async function tauriContextMenu(items: ContextItem[], x: number, y: numbe
 
 interface Live {
   commit: MenuItem
+  pull: MenuItem
   onGitHub: MenuItem
   pane: MenuItem
   exportSession: MenuItem
@@ -50,6 +51,7 @@ export function tauriMenu(): AppMenu {
 
   async function build(): Promise<Live> {
     const commit = await MenuItem.new({ ...item('Commit to Branch…', 'CmdOrCtrl+Shift+C', (a) => a.commit()), enabled: false })
+    const pull = await MenuItem.new({ ...item('Pull from Branch', undefined, (a) => a.pullPr()), enabled: false })
     const onGitHub = await MenuItem.new({ ...item('Open PR on GitHub', undefined, (a) => a.openPrOnGitHub()), enabled: false })
     const pane = await MenuItem.new({ ...item('Earlier Draft', 'CmdOrCtrl+Shift+D', (a) => a.pane()), enabled: false })
     const exportSession = await MenuItem.new({ ...item('Export Session…', undefined, (a) => a.exportSession()), enabled: false })
@@ -67,6 +69,7 @@ export function tauriMenu(): AppMenu {
         recent,
         sep,
         item('Save', 'CmdOrCtrl+S', (a) => a.save()),
+        pull,
         commit,
         onGitHub,
         exportSession,
@@ -146,13 +149,14 @@ export function tauriMenu(): AppMenu {
     }
     menus.push(help)
     await (await Menu.new({ items: menus })).setAsAppMenu()
-    return { commit, onGitHub, pane, exportSession, recent }
+    return { commit, pull, onGitHub, pane, exportSession, recent }
   }
 
   async function apply(state: MenuState) {
     const m = await live!
     await m.commit.setEnabled(state.pr && state.uncommitted)
     await m.onGitHub.setEnabled(state.pr)
+    await m.pull.setEnabled(state.pr)
     await m.pane.setEnabled(state.drafts)
     await m.exportSession.setEnabled(state.recording)
     const recent = JSON.stringify(state.recent)

@@ -2,7 +2,7 @@ import { Activity, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { EditorView } from '@codemirror/view'
 import type { StateEffect } from '@codemirror/state'
 import { openSearchPanel } from '@codemirror/search'
-import { AlertCircle, CircleArrowUp, Columns2, GitPullRequest, Settings as SettingsIcon } from 'lucide-react'
+import { AlertCircle, CircleArrowUp, Columns2, Settings as SettingsIcon } from 'lucide-react'
 import {
   composeCritics,
   answerBrief,
@@ -54,7 +54,7 @@ import {
   recordingClient,
   recordingRunner,
 } from '@stet/ai'
-import { createRecorder, isRecording, setRecording, type Recorder } from './lib/recorder.js'
+import { createRecorder, isRecording, moveRecording, setRecording, type Recorder } from './lib/recorder.js'
 import { Editor } from './lib/Editor.js'
 import { LineReader, places, Reader, type Place } from './lib/Reader.js'
 import { BriefLetter } from './lib/BriefLetter.js'
@@ -68,15 +68,15 @@ import { isSample, SAMPLE_BRIEF, SAMPLE_NAME, SAMPLE_TEXT, samplePath } from './
 import { startCritiqueLoop, type CritiqueLoop, type CritiqueStatus } from './lib/critique.js'
 import { draftFontFamily, lineWidthCh, loadSettings, readGuide, saveSettings, type Settings } from './lib/settings.js'
 import { applyTheme } from './lib/theme.js'
-import { loadBrief, saveBrief } from './lib/briefStore.js'
+import { loadBrief, moveBrief, saveBrief } from './lib/briefStore.js'
 import { draftsOf, MOVED_WORDS, startDraft as setDraftAside, wordCount, wordsChanged, type Draft } from './lib/drafts.js'
 import { preambleEnd } from './editor/preamble.js'
 import { DraftPane } from './lib/DraftPane.js'
-import { briefKey, currentPoint, DEFAULT_DEPTH, fileKey, loadSession, newPass, passTarget, pieceKey, readKey, reanchor, saveSession, TALK_KEY, type ShapePass } from './lib/sessionStore.js'
+import { briefKey, currentPoint, DEFAULT_DEPTH, fileKey, loadSession, newPass, passTarget, pieceKey, readKey, reanchor, saveSession, TALK_KEY, moveSession, type ShapePass } from './lib/sessionStore.js'
 import { fileNameOf, forgetRecent, loadRecent, rememberRecent, shortDir, type RecentFile } from './lib/recentStore.js'
-import { commitFile, fetchFile, type PrFile, type PullRequest } from './lib/github.js'
-import { loadPrFile, savePrFile, workingCopyPath } from './lib/prStore.js'
-import { CommitDialog, OpenPrDialog } from './lib/PullRequestDialogs.js'
+import { commitFile, fetchFile, findRename, type PrFile, type PullRequest } from './lib/github.js'
+import { forgetPrFile, loadPrFile, savePrFile, workingCopyPath } from './lib/prStore.js'
+import { BranchMenu, CommitDialog, OpenPrDialog, type BranchStatus } from './lib/PullRequestDialogs.js'
 import { Dialog, Footer, Muted, primary } from './lib/Dialog.js'
 import { Wordmark } from './lib/Wordmark.js'
 import { DockIcon } from './lib/DockIcon.js'
@@ -156,6 +156,8 @@ export function App() {
   const [prNewer, setPrNewer] = useState<{ text: string; sha: string; conflicts: number } | null>(null)
   /** The branch's newer version was merged into the edits here; `conflicts` places are marked in the draft. */
   const [prMerged, setPrMerged] = useState<{ conflicts: number } | null>(null)
+  const [prSync, setPrSync] = useState<BranchStatus>(null)
+  const branchMenu = useRef<HTMLDivElement>(null)
   const [showOpenPr, setShowOpenPr] = useState(false)
   const [showCommit, setShowCommit] = useState(false)
   const [editorKey, setEditorKey] = useState(0)
@@ -427,18 +429,24 @@ export function App() {
       void checkPr(local, latest.current.prFile)
       return
     }
-    if (!(await leaveDraft())) return
     const saved = await loadPrFile(local)
     // A working copy with edits not yet committed is the writer's; it opens as it is, and the check below offers the branch's version.
     const hasWork = saved !== null && (await files.exists(local)) && (await files.read(local)) !== saved.base
-    if (!hasWork) {
-      const remote = await fetchFile(platform.commands!, { ...pr, path })
+    const remote = hasWork ? null : await fetchFile(platform.commands!, { ...pr, path })
+    // The writer can keep typing while GitHub answers. Ask about those edits too.
+    if (latest.current.file !== file) return
+    if (!(await leaveDraft())) {
+      setShowOpenPr(false)
+      return
+    }
+    if (remote) {
       await files.mkdir(local.slice(0, local.length - fileNameOf(local).length))
       await files.write(local, remote.text)
       const { url, number, title, owner, repo, branch } = pr
       await savePrFile(local, { url, number, title, owner, repo, branch, path, sha: remote.sha, base: remote.text })
     }
     if (!(await openPath(local))) throw new Error(`Could not open the working copy at ${local}.`)
+    if (prFile && !cardOpen) setCardOpen(false)
     setShowOpenPr(false)
   }
 
@@ -447,23 +455,74 @@ export function App() {
    * edits here the working copy just takes the branch's version; with them,
    * the writer picks.
    */
-  async function checkPr(path: string, pr: PrFile) {
+  async function checkPr(path: string, pr: PrFile, asked = false) {
+    if (asked) {
+      branchMenu.current?.showPopover()
+      setPrSync({ checking: true })
+    }
     let remote: { text: string; sha: string }
     try {
       remote = await fetchFile(platform.commands!, pr)
     } catch (e) {
-      console.error(e)
+      // A check that cannot reach the branch must say so: otherwise a draft behind the branch looks up to date.
+      if (latest.current.file !== path) return
+      const gone = /404|Not Found/i.test(errorText(e))
+      if (!gone) return setPrSync({ failed: errorText(e).replace(/\s*\(https?:[^)]*\)/g, '') })
+      setPrSync({ gone: true })
+      const to = await findRename(platform.commands!, pr).catch(() => null)
+      if (to && latest.current.file === path) setPrSync((s) => (s && 'gone' in s ? { ...s, movedTo: to } : s))
       return
     }
     const v = view.current
     // A commit made here while this looked is not someone else's change.
     const now = latest.current.prFile
-    if (!v || !now || latest.current.file !== path || remote.sha === now.sha) return
-    if (!latest.current.dirty && v.state.doc.toString() === now.base) return void (await takeBranchVersion(remote))
+    if (!v || !now || latest.current.file !== path) return
+    if (remote.sha === now.sha) return setPrSync(asked ? { current: true } : null)
+    if (!latest.current.dirty && v.state.doc.toString() === now.base) {
+      await takeBranchVersion(remote)
+      return setPrSync(asked ? { current: false } : null)
+    }
+    setPrSync(null)
+    if (asked) branchMenu.current?.hidePopover()
     // Edits on both sides: what only one side changed merges on its own; the writer decides only where both changed the same passage.
     const { conflicts } = merge3(now.base, v.state.doc.toString(), remote.text, now.branch)
     if (conflicts === 0) mergeBranchVersion(remote)
     else setPrNewer({ ...remote, conflicts })
+  }
+
+  /**
+   * The file was moved or renamed on the branch: everything Stet keeps for it
+   * (drafts, passes, notes, conversations, the brief, a recording) moves to the
+   * new path with the text as it is here, and the file opens there. The record
+   * still names the version these edits started from, so the check on opening
+   * merges them into the branch's text at the new path like any newer version.
+   */
+  async function moveWork(path: string) {
+    const pr = latest.current.prFile
+    const v = view.current
+    const files = platform.files
+    if (!pr || !v || !files) return
+    const from = latest.current.file
+    const next: PrFile = { ...pr, path }
+    const to = await workingCopyPath(next)
+    if (to === from) return
+    if (await loadPrFile(to)) throw new Error('Stet already has a working copy there. Open it separately to keep both files’ work.')
+    await flushSession()
+    await rec.flush()
+    if (latest.current.file !== from) return
+    await files.mkdir(to.slice(0, to.length - fileNameOf(to).length))
+    const text = v.state.doc.toString()
+    await files.write(to, text)
+    await savePrFile(to, next)
+    await moveSession(from, to)
+    await moveBrief(from, to)
+    await moveRecording(files, from, to)
+    await forgetPrFile(from)
+    setRecent(await forgetRecent(from))
+    const draft = v.state.doc.toString()
+    await show(fileNameOf(to), to, draft)
+    if (draft !== text) setDirty(true)
+    if (!cardOpen) setCardOpen(false)
   }
 
   /**
@@ -1801,6 +1860,7 @@ export function App() {
     setUncommitted(pr !== null && text !== pr.base)
     setPrNewer(null)
     setPrMerged(null)
+    setPrSync(null)
     const key = fileKey(handle, name)
     const recordOn = path !== null && (await isRecording(key))
     setDirty(false)
@@ -1836,8 +1896,12 @@ export function App() {
     latest.current.drafting = session ? draftsOf(session) : draftsOf({})
     rec.open(path ? key : null, recordOn)
     rec.draft(text)
-    if (path && pr) void checkPr(path, pr)
   }
+
+  // Compare against the newly mounted editor, never the file we just left.
+  useEffect(() => {
+    if (filePath && prFile) void checkPr(filePath, prFile)
+  }, [editorKey])
 
   /** Settings ▸ This file: record this file's session from now on, or stop. What was recorded stays, through a reset too. */
   async function setRecordingFor(on: boolean) {
@@ -2069,6 +2133,7 @@ export function App() {
       })(),
     save: () => void save(),
     commit: () => prFile && uncommitted && setShowCommit(true),
+    pullPr: () => prFile && void checkPr(latest.current.file, prFile, true),
     openPrOnGitHub: () => prFile && void platform.openURL(prFile.url),
     settings: () => setShowSettings(true),
     find: findInDraft,
@@ -2209,16 +2274,7 @@ export function App() {
         </span>
         <span className="min-w-0 flex-1" />
         {prFile && (
-          <button
-            className="inline-flex min-w-0 shrink items-center gap-1 border-transparent bg-transparent px-1 text-muted hover:border-line hover:text-fg"
-            onClick={() => void platform.openURL(prFile.url)}
-            title={`#${prFile.number} ${prFile.title} · open on GitHub`}
-          >
-            <GitPullRequest size={13} strokeWidth={1.75} className="shrink-0" aria-hidden />
-            <span className="truncate">
-              {prFile.owner}/{prFile.repo} · {prFile.branch}
-            </span>
-          </button>
+          <BranchMenu key={file} ref={branchMenu} file={prFile} status={prSync} onPull={() => void checkPr(file, prFile, true)} onOpen={openPr} onMove={moveWork} />
         )}
         {prFile && uncommitted && (
           <button

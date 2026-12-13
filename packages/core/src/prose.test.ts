@@ -69,6 +69,20 @@ describe('proseOf', () => {
     expect(findQuote(prose, 'Audit my account')).toEqual(findQuote(doc, 'Audit my account'))
   })
 
+  it("keeps a value's name where the page fills it in, so the reader does not call it blank", () => {
+    const doc = "So far we've suspended **{NUMBER_ACCOUNTS_SUSPENDED} accounts** since {frontmatter.date}{' '}and {items.map((x) => x)} more."
+    const prose = proseOf(doc)
+    expect(prose.length).toBe(doc.length)
+    expect(prose).toContain('**[NUMBER_ACCOUNTS_SUSPENDED] accounts**')
+    expect(prose).toContain('since [frontmatter.date]')
+    expect(prose).not.toContain("' '")
+    expect(prose).not.toContain('items.map')
+    // A quote the model copies with the marker in it lands on the braces in the draft, at the same place.
+    const quote = "we've suspended **[NUMBER_ACCOUNTS_SUSPENDED] accounts**"
+    expect(findQuote(doc, quote)).toEqual(findQuote(prose, quote))
+    expect(findQuote(doc, quote)).not.toBeNull()
+  })
+
   it('leaves a same-length marker where a self-closing component stands', () => {
     const doc = [
       'Set it up like so:',

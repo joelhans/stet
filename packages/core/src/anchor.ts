@@ -18,7 +18,8 @@ export function findQuote(doc: string, quote: string, hint = 0): Range | null {
   const exact = allIndices(doc, q).map((i) => ({ from: i, to: i + q.length }))
   if (exact.length > 0) return nearest(exact, hint)
 
-  const pattern = q.split(/\s+/).map(escapeRegExp).join('\\s+')
+  // A value's name reaches the model as `[NAME]` (`proseOf`), so a quote holding one still finds `{NAME}` in the draft.
+  const pattern = q.split(/\s+/).map((w) => escapeRegExp(w).replace(/\\\[/g, '[[{]').replace(/\\\]/g, '[\\]}]')).join('\\s+')
   const loose: Range[] = []
   const re = new RegExp(pattern, 'g')
   for (let m = re.exec(doc); m !== null; m = re.exec(doc)) {

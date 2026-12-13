@@ -238,3 +238,11 @@ export function reanchor(doc: string, notes: Note[]): Note[] {
     return anchor ? { ...n, anchor } : { ...n, anchor: null, status: 'stale' }
   })
 }
+
+/** The file moved: its drafts, passes, notes and conversations go with it. */
+export async function moveSession(from: string, to: string): Promise<void> {
+  const raw = await platform.store.get(key(from))
+  if (raw === null) return
+  await platform.store.set(key(to), raw)
+  await platform.store.delete(key(from))
+}

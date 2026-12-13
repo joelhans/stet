@@ -302,11 +302,11 @@
   border: none;
   background: transparent;
 }
-.quiet-action:hover, #file-actions button:hover {
+.quiet-action:hover, #file-actions button:hover, #branch-actions button:not(.bg-accent, .bg-wash):hover {
   background: var(--color-wash);
   color: var(--color-accent-deep);
 }
-#file-actions button {
+#file-actions button, #branch-actions button {
   text-align: left;
   border: none;
   padding: 8px;

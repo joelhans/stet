@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type RefObject } from 'react'
+import { AlertCircle, ChevronUp, GitPullRequest } from 'lucide-react'
 import { fetchPullRequest, isPrUrl, type PrFile, type PullRequest } from './github.js'
 import { fileNameOf } from './recentStore.js'
 import { platform } from '../platform/index.js'
@@ -6,10 +7,151 @@ import { Dialog, ErrorText, Footer, Muted, code, primary } from './Dialog.js'
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-/** Paste a pull request's link, pick one of its Markdown files, and Stet pulls it from the PR's branch. */
-export function OpenPrDialog({ onOpen, onClose }: { onOpen: (pr: PullRequest, path: string) => Promise<void>; onClose: () => void }) {
+export type BranchStatus = { checking: true } | { failed: string } | { gone: true; movedTo?: string } | { current: boolean } | null
+
+export function BranchMenu({
+  ref,
+  file,
+  status,
+  onPull,
+  onOpen,
+  onMove,
+}: {
+  ref: RefObject<HTMLDivElement | null>
+  file: PrFile
+  status: BranchStatus
+  onPull: () => void
+  onOpen: (pr: PullRequest, path: string) => Promise<void>
+  onMove: (path: string) => Promise<void>
+}) {
+  const [picking, setPicking] = useState<'move' | 'switch' | null>(null)
+  const [moving, setMoving] = useState(false)
+  const [error, setError] = useState('')
+  const gone = status && 'gone' in status ? status : null
+  const failed = status && 'failed' in status
+  const checking = status && 'checking' in status
+  async function follow(path: string) {
+    setMoving(true)
+    setError('')
+    try {
+      await onMove(path)
+    } catch (e) {
+      setError(errorText(e))
+      setMoving(false)
+    }
+  }
+  return (
+    <>
+      <button className="quiet-action min-w-0" popoverTarget="branch-actions" title={`#${file.number} ${file.title} · Branch actions`}>
+        <GitPullRequest size={14} className="shrink-0" aria-hidden />
+        <span className="truncate">
+          {file.owner}/{file.repo} · {file.branch}
+        </span>
+        {gone || failed ? (
+          <AlertCircle size={15} className="shrink-0 text-caution" aria-label="Branch needs attention" />
+        ) : (
+          <ChevronUp size={13} className="shrink-0" aria-hidden />
+        )}
+      </button>
+      <div
+        ref={ref}
+        id="branch-actions"
+        popover="auto"
+        onToggle={(e) => {
+          if (e.newState === 'closed') setPicking(null)
+        }}
+        className="fixed top-auto right-[3vw] bottom-14 left-auto m-0 max-h-[calc(100dvh-5rem)] w-80 overflow-y-auto rounded-2xl border border-line bg-panel p-3 text-sm whitespace-normal text-fg shadow-lg [overflow-wrap:anywhere]"
+      >
+        {picking ? (
+          <OpenPrDialog
+            current={file}
+            moving={picking === 'move'}
+            onClose={() => setPicking(null)}
+            onOpen={async (pr, path) => {
+              if (picking === 'move') return onMove(path)
+              ref.current?.hidePopover()
+              try {
+                await onOpen(pr, path)
+              } catch (e) {
+                setError(errorText(e))
+                ref.current?.showPopover()
+              }
+            }}
+          />
+        ) : (
+          <>
+            <p className="px-2 font-bold">
+              #{file.number} · {file.title}
+            </p>
+            <p className="px-2 text-xs text-muted">{file.branch}</p>
+            <div className="mt-2 grid" role="status">
+              {gone && (
+                <div className="mb-1 rounded-xl bg-wash p-3">
+                  <p className="font-bold">{gone.movedTo ? 'This file moved' : 'File missing from this branch'}</p>
+                  <p className="mt-1 text-xs text-muted">{file.path}</p>
+                  {gone.movedTo && <p className="font-semibold">{gone.movedTo}</p>}
+                  <p className="mt-2 text-xs leading-relaxed">Your edits, drafts, feedback and recording can follow this file to its new location.</p>
+                  {gone.movedTo && (
+                    <button className="mt-2 w-full rounded-lg bg-accent font-bold text-white" disabled={moving} onClick={() => void follow(gone.movedTo!)}>
+                      {moving ? 'Moving…' : 'Follow the move'}
+                    </button>
+                  )}
+                  <button className="mt-1 w-full" disabled={moving} onClick={() => setPicking('move')}>
+                    {gone.movedTo ? 'Choose a different destination…' : 'Choose the new file…'}
+                  </button>
+                </div>
+              )}
+              {error && <ErrorText>{error}</ErrorText>}
+              {failed && <p className="px-2 py-1 text-xs text-caution">Couldn’t check the branch. This draft may be out of date. {status.failed}</p>}
+              {status && 'current' in status && (
+                <p className="px-2 py-1 text-xs text-done">{status.current ? 'Up to date with the branch.' : 'Pulled the latest changes.'}</p>
+              )}
+              <button disabled={moving || !!checking} onClick={onPull}>
+                {checking ? 'Checking branch…' : failed ? 'Try again' : 'Pull from branch'}
+              </button>
+              <button
+                disabled={moving}
+                onClick={() => {
+                  setError('')
+                  setPicking('switch')
+                }}
+              >
+                Open another file…
+              </button>
+              <button
+                onClick={() => {
+                  ref.current?.hidePopover()
+                  void platform.openURL(file.url)
+                }}
+              >
+                Open PR on GitHub
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </>
+  )
+}
+
+/**
+ * Paste a pull request's link, pick one of its Markdown files, and Stet pulls it from the PR's branch.
+ * With `moving`, the open file is gone from its branch: the dialog lists that PR's files at once, and
+ * the one picked is where its work moves.
+ */
+export function OpenPrDialog({
+  onOpen,
+  onClose,
+  current,
+  moving,
+}: {
+  onOpen: (pr: PullRequest, path: string) => Promise<void>
+  onClose: () => void
+  current?: PrFile
+  moving?: boolean
+}) {
   const gh = platform.commands!
-  const [url, setUrl] = useState('')
+  const [url, setUrl] = useState(current?.url ?? '')
   const [pr, setPr] = useState<PullRequest | null>(null)
   /** 'find' while looking up the PR, a file's path while pulling it. */
   const [busy, setBusy] = useState<string | null>(null)
@@ -17,6 +159,7 @@ export function OpenPrDialog({ onOpen, onClose }: { onOpen: (pr: PullRequest, pa
   const [installed, setInstalled] = useState<boolean | undefined>(undefined)
   useEffect(() => {
     void gh.detect('gh').then((v) => setInstalled(v !== null))
+    if (current) void find()
   }, [])
 
   async function pick(found: PullRequest, path: string) {
@@ -40,25 +183,64 @@ export function OpenPrDialog({ onOpen, onClose }: { onOpen: (pr: PullRequest, pa
     setPr(null)
     try {
       const found = await fetchPullRequest(gh, url)
-      setPr(found)
+      const files = found.files.filter((f) => f !== current?.path)
+      setPr({ ...found, files })
       setBusy(null)
-      if (found.files.length === 1) await pick(found, found.files[0]!)
+      // Moving work is the writer's call, even with one file to pick.
+      if (files.length === 1 && !current) await pick(found, files[0]!)
     } catch (e) {
       setError(errorText(e))
       setBusy(null)
     }
   }
 
+  const files =
+    pr &&
+    (pr.files.length === 0 ? (
+      <Muted>{current ? 'No other Markdown files in this pull request.' : 'This pull request adds or changes no Markdown files.'}</Muted>
+    ) : (
+      <ul className="grid gap-1">
+        {pr.files.map((path) => (
+          <li key={path} className="min-w-0">
+            <button
+              className="flex w-full flex-col items-start rounded-xl border-0 bg-wash px-3 py-2.5 text-left hover:bg-accent-soft"
+              disabled={busy !== null}
+              title={path}
+              onClick={() => void pick(pr, path)}
+            >
+              <span className="w-full truncate font-semibold">
+                {busy === path ? `${moving ? 'Moving to' : 'Pulling'} ${fileNameOf(path)}…` : fileNameOf(path)}
+              </span>
+              {path.includes('/') && <span className="w-full truncate text-xs text-muted">{path.slice(0, path.lastIndexOf('/'))}</span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+    ))
+  if (current)
+    return (
+      <>
+        <p className="px-2 font-bold">{moving ? `Where did ${fileNameOf(current.path)} move?` : 'Open another file'}</p>
+        <p className="mt-1 mb-3 px-2 text-xs leading-relaxed text-muted">
+          {moving ? 'Your edits, feedback, brief and recording move to the file you choose.' : 'Each file keeps its own drafts, feedback and recording.'}
+        </p>
+        {busy === 'find' && <Muted>Finding files…</Muted>}
+        {error && <ErrorText>{error}</ErrorText>}
+        {files}
+        <button className="mt-2 w-full" onClick={onClose}>
+          Back
+        </button>
+      </>
+    )
   return (
     <Dialog id="open-pr" title="Open from a pull request" onClose={onClose}>
       <Muted>
-        Stet pulls one Markdown file from the PR's branch and commits your edits back to that branch, through your own <code className={code}>gh</code>{' '}
-        login. Nothing is cloned.
+        Stet pulls one Markdown file from the PR's branch and commits your edits back to that branch, through your own <code className={code}>gh</code> login.
+        Nothing is cloned.
       </Muted>
       {installed === false ? (
         <p className="mb-3.5 leading-normal text-caution">
-          <code className={code}>gh</code> is not on your PATH. Install the GitHub CLI and run <code className={code}>gh auth login</code> once from a
-          terminal.{' '}
+          <code className={code}>gh</code> is not on your PATH. Install the GitHub CLI and run <code className={code}>gh auth login</code> once from a terminal.{' '}
           <a className="text-accent" href="https://cli.github.com" target="_blank" rel="noreferrer">
             How to install
           </a>
@@ -95,25 +277,7 @@ export function OpenPrDialog({ onOpen, onClose }: { onOpen: (pr: PullRequest, pa
           <Muted className="mb-2">
             on <code className={code}>{pr.branch}</code> in {pr.owner}/{pr.repo}
           </Muted>
-          {pr.files.length === 0 ? (
-            <Muted>This pull request adds or changes no Markdown files.</Muted>
-          ) : (
-            <ul className="grid gap-1">
-              {pr.files.map((path) => (
-                <li key={path}>
-                  <button
-                    className="flex w-full min-w-0 flex-col items-start rounded-lg px-2.5 py-1.5 text-left"
-                    disabled={busy !== null}
-                    title={path}
-                    onClick={() => void pick(pr, path)}
-                  >
-                    <span className="w-full truncate font-semibold">{busy === path ? `Pulling ${fileNameOf(path)}…` : fileNameOf(path)}</span>
-                    <span className="w-full truncate font-mono text-[11px] text-muted">{path.slice(0, path.length - fileNameOf(path).length - 1)}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+          {files}
         </>
       )}
       <Footer>

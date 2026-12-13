@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { recordingClient } from '@stet/ai'
 import type { FileSystem } from '../platform/index.js'
-import { applyDraftLine, createRecorder, recordingName, splice } from './recorder.js'
+import { applyDraftLine, createRecorder, isRecording, moveRecording, recordingName, setRecording, splice } from './recorder.js'
+
+vi.mock('../platform/index.js', () => ({ platform: { store: new Map<string, string>() } }))
 
 function memoryFs(): FileSystem & { data: Map<string, string> } {
   const data = new Map<string, string>()
@@ -32,6 +34,24 @@ describe('splice', () => {
 })
 
 describe('createRecorder', () => {
+  it('keeps each event once when a branch renames a recorded file and changes its name back', async () => {
+    const fs = memoryFs()
+    const rec = createRecorder(fs, { doc: () => ({ text: 'Draft', draft: 1 }), where: () => ({ depth: 'shape', pass: 'p' }), header: () => ({}) })
+    const a = '/draft.md'
+    const b = '/post/index.mdx'
+    await setRecording(a, true)
+    for (const [from, to] of [[a, b], [b, a]] as const) {
+      rec.open(from, await isRecording(from))
+      rec.writer('save')
+      await rec.flush()
+      await moveRecording(fs, from, to)
+      expect(await isRecording(from)).toBe(false)
+      expect(await isRecording(to)).toBe(true)
+    }
+    rec.open(a, true)
+    expect(lines(await rec.read()).map(l => l.file ?? l.action)).toEqual([a, 'save', b, 'save', a])
+  })
+
   it('writes nothing for a file that is not being recorded', async () => {
     const fs = memoryFs()
     const rec = createRecorder(fs, { doc: () => ({ text: 'x', draft: 1 }), where: () => ({ depth: 'shape', pass: 'p1' }), header: () => ({}) })
