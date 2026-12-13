@@ -6,10 +6,14 @@ import { Dialog, ErrorText, Footer, Muted, code, primary } from './Dialog.js'
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-/** Paste a pull request's link, pick one of its Markdown files, and Stet pulls it from the PR's branch. */
-export function OpenPrDialog({ onOpen, onClose }: { onOpen: (pr: PullRequest, path: string) => Promise<void>; onClose: () => void }) {
+/**
+ * Paste a pull request's link, pick one of its Markdown files, and Stet pulls it from the PR's branch.
+ * With `moving`, the open file is gone from its branch: the dialog lists that PR's files at once, and
+ * the one picked is where its work moves.
+ */
+export function OpenPrDialog({ onOpen, onClose, moving }: { onOpen: (pr: PullRequest, path: string) => Promise<void>; onClose: () => void; moving?: PrFile }) {
   const gh = platform.commands!
-  const [url, setUrl] = useState('')
+  const [url, setUrl] = useState(moving?.url ?? '')
   const [pr, setPr] = useState<PullRequest | null>(null)
   /** 'find' while looking up the PR, a file's path while pulling it. */
   const [busy, setBusy] = useState<string | null>(null)
@@ -17,6 +21,7 @@ export function OpenPrDialog({ onOpen, onClose }: { onOpen: (pr: PullRequest, pa
   const [installed, setInstalled] = useState<boolean | undefined>(undefined)
   useEffect(() => {
     void gh.detect('gh').then((v) => setInstalled(v !== null))
+    if (moving) void find()
   }, [])
 
   async function pick(found: PullRequest, path: string) {
@@ -40,9 +45,11 @@ export function OpenPrDialog({ onOpen, onClose }: { onOpen: (pr: PullRequest, pa
     setPr(null)
     try {
       const found = await fetchPullRequest(gh, url)
-      setPr(found)
+      const files = moving ? found.files.filter((f) => f !== moving.path) : found.files
+      setPr({ ...found, files })
       setBusy(null)
-      if (found.files.length === 1) await pick(found, found.files[0]!)
+      // Moving work is the writer's call, even with one file to pick.
+      if (files.length === 1 && !moving) await pick(found, files[0]!)
     } catch (e) {
       setError(errorText(e))
       setBusy(null)
@@ -50,12 +57,21 @@ export function OpenPrDialog({ onOpen, onClose }: { onOpen: (pr: PullRequest, pa
   }
 
   return (
-    <Dialog id="open-pr" title="Open from a pull request" onClose={onClose}>
-      <Muted>
-        Stet pulls one Markdown file from the PR's branch and commits your edits back to that branch, through your own <code className={code}>gh</code>{' '}
-        login. Nothing is cloned.
-      </Muted>
-      {installed === false ? (
+    <Dialog id="open-pr" title={moving ? `Which file did ${fileNameOf(moving.path)} become?` : 'Open from a pull request'} onClose={onClose}>
+      {moving ? (
+        <Muted>
+          Stet moves this file's drafts, passes, notes, and conversations to the file you pick, with your text as it is here, and brings in that file's
+          version from the branch. Anything Stet kept for the file you pick is replaced.
+        </Muted>
+      ) : (
+        <Muted>
+          Stet pulls one Markdown file from the PR's branch and commits your edits back to that branch, through your own <code className={code}>gh</code>{' '}
+          login. Nothing is cloned.
+        </Muted>
+      )}
+      {moving ? (
+        busy === 'find' && <Muted>Finding the pull request's files…</Muted>
+      ) : installed === false ? (
         <p className="mb-3.5 leading-normal text-caution">
           <code className={code}>gh</code> is not on your PATH. Install the GitHub CLI and run <code className={code}>gh auth login</code> once from a
           terminal.{' '}
@@ -107,7 +123,7 @@ export function OpenPrDialog({ onOpen, onClose }: { onOpen: (pr: PullRequest, pa
                     title={path}
                     onClick={() => void pick(pr, path)}
                   >
-                    <span className="w-full truncate font-semibold">{busy === path ? `Pulling ${fileNameOf(path)}…` : fileNameOf(path)}</span>
+                    <span className="w-full truncate font-semibold">{busy === path ? `${moving ? 'Moving to' : 'Pulling'} ${fileNameOf(path)}…` : fileNameOf(path)}</span>
                     <span className="w-full truncate font-mono text-[11px] text-muted">{path.slice(0, path.length - fileNameOf(path).length - 1)}</span>
                   </button>
                 </li>

@@ -54,7 +54,7 @@ import {
   recordingClient,
   recordingRunner,
 } from '@stet/ai'
-import { createRecorder, isRecording, setRecording, type Recorder } from './lib/recorder.js'
+import { createRecorder, isRecording, moveRecording, setRecording, type Recorder } from './lib/recorder.js'
 import { Editor } from './lib/Editor.js'
 import { ReaderPill } from './lib/ReaderPill.js'
 import { type AskAbout, ShapeCard } from './lib/ShapeCard.js'
@@ -67,14 +67,14 @@ import { isSample, SAMPLE_BRIEF, SAMPLE_NAME, SAMPLE_TEXT, samplePath } from './
 import { startCritiqueLoop, type CritiqueLoop, type CritiqueStatus } from './lib/critique.js'
 import { draftFontFamily, lineWidthCh, loadSettings, readGuide, saveSettings, type Settings } from './lib/settings.js'
 import { applyTheme } from './lib/theme.js'
-import { loadBrief, saveBrief } from './lib/briefStore.js'
+import { loadBrief, moveBrief, saveBrief } from './lib/briefStore.js'
 import { draftsOf, MOVED_WORDS, startDraft as setDraftAside, wordCount, wordsChanged, type Draft } from './lib/drafts.js'
 import { preambleEnd } from './editor/preamble.js'
 import { DraftPane } from './lib/DraftPane.js'
-import { briefKey, currentPoint, DEFAULT_DEPTH, fileKey, loadSession, newPass, passTarget, pieceKey, readKey, reanchor, saveSession, TALK_KEY, type ShapePass } from './lib/sessionStore.js'
+import { briefKey, currentPoint, DEFAULT_DEPTH, fileKey, loadSession, newPass, passTarget, pieceKey, readKey, reanchor, saveSession, TALK_KEY, moveSession, type ShapePass } from './lib/sessionStore.js'
 import { fileNameOf, forgetRecent, loadRecent, rememberRecent, shortDir, type RecentFile } from './lib/recentStore.js'
-import { commitFile, fetchFile, type PrFile, type PullRequest } from './lib/github.js'
-import { loadPrFile, savePrFile, workingCopyPath } from './lib/prStore.js'
+import { commitFile, fetchFile, findRename, type PrFile, type PullRequest } from './lib/github.js'
+import { forgetPrFile, loadPrFile, savePrFile, workingCopyPath } from './lib/prStore.js'
 import { CommitDialog, OpenPrDialog } from './lib/PullRequestDialogs.js'
 import { Dialog, Footer, Muted, primary } from './lib/Dialog.js'
 import { Wordmark } from './lib/Wordmark.js'
@@ -159,7 +159,9 @@ export function App() {
    * What the last look at the PR's branch found, when the writer must hear it: it failed (so the
    * draft may be behind the branch without knowing), or, when they asked, that nothing is newer.
    */
-  const [prSync, setPrSync] = useState<{ failed: string } | { upToDate: true } | null>(null)
+  const [prSync, setPrSync] = useState<{ failed: string; gone?: true; movedTo?: string } | { upToDate: true } | null>(null)
+  /** The file is gone from the branch and the writer is picking which of the PR's files it became. */
+  const [pickingMove, setPickingMove] = useState(false)
   const [showOpenPr, setShowOpenPr] = useState(false)
   const [showCommit, setShowCommit] = useState(false)
   const [editorKey, setEditorKey] = useState(0)
@@ -454,7 +456,11 @@ export function App() {
       // A check that cannot reach the branch must say so: otherwise a draft behind the branch looks up to date.
       if (latest.current.file !== path) return
       const gone = /404|Not Found/i.test(errorText(e))
-      setPrSync({ failed: gone ? `${pr.path} is not on ${pr.branch} any more. It may have been moved or renamed, or the branch deleted.` : errorText(e).replace(/\s*\(https?:[^)]*\)/g, '') })
+      if (!gone) return setPrSync({ failed: errorText(e).replace(/\s*\(https?:[^)]*\)/g, '') })
+      setPrSync({ failed: `${pr.path} is not on ${pr.branch} any more. It may have been moved or renamed.`, gone: true })
+      // The branch's history may say where it went; then the bar offers to follow it there.
+      const to = await findRename(platform.commands!, pr).catch(() => null)
+      if (to && latest.current.file === path) setPrSync((s) => (s && 'gone' in s ? { ...s, failed: `${pr.path} was moved to ${to} on ${pr.branch}.`, movedTo: to } : s))
       return
     }
     const v = view.current
@@ -468,6 +474,38 @@ export function App() {
     const { conflicts } = merge3(now.base, v.state.doc.toString(), remote.text, now.branch)
     if (conflicts === 0) mergeBranchVersion(remote)
     else setPrNewer({ ...remote, conflicts })
+  }
+
+  /**
+   * The file was moved or renamed on the branch: everything Stet keeps for it
+   * (drafts, passes, notes, conversations, the brief, a recording) moves to the
+   * new path with the text as it is here, and the file opens there. The record
+   * still names the version these edits started from, so the check on opening
+   * merges them into the branch's text at the new path like any newer version.
+   */
+  async function moveWork(path: string) {
+    const pr = latest.current.prFile
+    const v = view.current
+    const files = platform.files
+    if (!pr || !v || !files) return
+    const from = latest.current.file
+    const next: PrFile = { ...pr, path }
+    const to = await workingCopyPath(next)
+    if (to === from) return
+    await flushSession()
+    // Nothing more is saved under the old path while the work moves.
+    sessionLoaded.current = false
+    await files.mkdir(to.slice(0, to.length - fileNameOf(to).length))
+    await files.write(to, v.state.doc.toString())
+    await savePrFile(to, next)
+    await forgetPrFile(from)
+    await moveSession(from, to)
+    await moveBrief(from, to)
+    await moveRecording(files, from, to)
+    setRecent(await forgetRecent(from))
+    setPrSync(null)
+    setPickingMove(false)
+    await openPath(to)
   }
 
   /**
@@ -1767,6 +1805,7 @@ export function App() {
     setPrNewer(null)
     setPrMerged(null)
     setPrSync(null)
+    setPickingMove(false)
     const key = fileKey(handle, name)
     const recordOn = path !== null && (await isRecording(key))
     setDirty(false)
@@ -2239,7 +2278,8 @@ export function App() {
                   <span className="min-w-0 flex-1 truncate" title={'failed' in prSync ? prSync.failed : undefined}>
                     {'failed' in prSync ? (
                       <>
-                        Couldn't check {prFile.branch} for a newer {fileName}, so this may not be the latest. {prSync.failed}
+                        {'gone' in prSync ? '' : `Couldn't check ${prFile.branch} for a newer ${fileName}, so this may not be the latest. `}
+                        {prSync.failed}
                       </>
                     ) : (
                       <>
@@ -2247,7 +2287,13 @@ export function App() {
                       </>
                     )}
                   </span>
-                  {'failed' in prSync && <button onClick={() => void checkPr(latest.current.file, prFile, true)}>Try again</button>}
+                  {'movedTo' in prSync && prSync.movedTo && (
+                    <button className="border-accent bg-accent text-white hover:opacity-90" onClick={() => void moveWork(prSync.movedTo!)} title="Move this file's drafts, passes, notes and conversations to the new path, and bring in its text from the branch">
+                      Follow the move
+                    </button>
+                  )}
+                  {'gone' in prSync && <button onClick={() => setPickingMove(true)}>{prSync.movedTo ? 'Pick another file…' : 'Pick the new file…'}</button>}
+                  {'failed' in prSync && !('gone' in prSync) && <button onClick={() => void checkPr(latest.current.file, prFile, true)}>Try again</button>}
                   <button onClick={() => setPrSync(null)}>OK</button>
                 </div>
               )}
@@ -2440,6 +2486,7 @@ export function App() {
       </main>
 
       {showOpenPr && <OpenPrDialog onOpen={openPr} onClose={() => setShowOpenPr(false)} />}
+      {pickingMove && prFile && <OpenPrDialog moving={prFile} onOpen={(_, path) => moveWork(path)} onClose={() => setPickingMove(false)} />}
       {showCommit && prFile && <CommitDialog file={prFile} onCommit={commitPr} onClose={() => setShowCommit(false)} />}
       {showWelcome && settings && (
         <Welcome

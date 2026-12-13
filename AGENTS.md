@@ -654,7 +654,14 @@ A writing tool where AI critiques and questions but never writes.
   whenever the window regains focus, and on File ▸ Pull from Branch (which
   says so when nothing is newer); a check that cannot reach the branch (gh
   signed out, offline, the file moved or renamed there) says so in a bar
-  over the draft with Try again, never silently (`prSync`). When it has moved on, an untouched copy
+  over the draft with Try again, never silently (`prSync`). A file gone from
+  the branch is looked for in its history (`findRename`: the last commit there
+  that touched the old path, read by `renamedIn`), and the bar offers Follow
+  the move, or Pick the new file… (the Open PR list, `OpenPrDialog`'s
+  `moving`) when the history does not say: `moveWork` carries the text as it
+  is here, the session, brief and recording to the new path, keeping the
+  version the edits started from, so the check on opening merges them into
+  the branch's text there. When it has moved on, an untouched copy
   just takes the new version; with edits here it is
   merged three ways against `base` (`lib/merge.ts`, `merge3`: paragraphs,
   then words within a paragraph both changed). With nothing both sides

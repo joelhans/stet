@@ -22,3 +22,11 @@ export async function loadBrief(file: string, legacyName?: string): Promise<Brie
 export async function saveBrief(file: string, brief: Brief): Promise<void> {
   await platform.store.set(key(file), JSON.stringify(brief))
 }
+
+/** The file moved: its brief goes with it. */
+export async function moveBrief(from: string, to: string): Promise<void> {
+  const brief = await read(from)
+  if (!brief) return
+  await saveBrief(to, brief)
+  await platform.store.delete(key(from))
+}

@@ -23,3 +23,7 @@ export async function workingCopyPath(file: Pick<PrFile, 'owner' | 'repo' | 'num
   const dir = await platform.files!.dataDir()
   return `${dir.replace(/[\\/]$/, '')}/pulls/${file.owner}/${file.repo}/${file.number}/${file.path}`
 }
+
+export async function forgetPrFile(path: string): Promise<void> {
+  await platform.store.delete(key(path))
+}

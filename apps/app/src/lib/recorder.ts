@@ -23,6 +23,16 @@ export async function setRecording(file: string, on: boolean): Promise<void> {
   else await platform.store.delete(settingKey(file))
 }
 
+/** The file moved: its recording setting goes with it, and what was recorded carries on under the new name. */
+export async function moveRecording(files: FileSystem, from: string, to: string): Promise<void> {
+  if (!(await isRecording(from))) return
+  await setRecording(to, true)
+  await setRecording(from, false)
+  const dir = `${(await files.dataDir()).replace(/[\\/]$/, '')}/recordings`
+  const old = `${dir}/${recordingName(from)}`
+  if (await files.exists(old)) await files.append(`${dir}/${recordingName(to)}`, await files.read(old))
+}
+
 /** A short stable name for a file's recording: its name and a hash of its path, so two `index.md`s never share one. */
 export function recordingName(file: string): string {
   let h = 5381

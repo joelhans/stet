@@ -92,6 +92,37 @@ export async function fetchFile(
   return { text: fromBase64(body.content), sha: body.sha }
 }
 
+/** A file in a commit, as GitHub lists it. */
+export interface CommitFile {
+  filename: string
+  status: string
+  previous_filename?: string
+}
+
+/**
+ * Where `path` went in the commit that took it off the branch: the new name
+ * when GitHub saw a rename, or, when the commit removed it and added exactly
+ * one other Markdown file (a move that changed too much to read as a rename),
+ * that file. Null when the commit does not say.
+ */
+export function renamedIn(files: CommitFile[], path: string): string | null {
+  const renamed = files.find((f) => f.status === 'renamed' && f.previous_filename === path)
+  if (renamed) return renamed.filename
+  const removed = files.some((f) => f.status === 'removed' && f.filename === path)
+  const added = files.filter((f) => f.status === 'added' && MARKDOWN.test(f.filename))
+  return removed && added.length === 1 ? added[0]!.filename : null
+}
+
+/** The file's new path on the PR's branch after a move or rename, from the last commit there that touched its old path. */
+export async function findRename(gh: CommandRunner, file: Pick<PrFile, 'owner' | 'repo' | 'branch' | 'path'>): Promise<string | null> {
+  const query = `path=${encodeURIComponent(file.path)}&sha=${encodeURIComponent(file.branch)}&per_page=1`
+  const log = await runOrThrow(gh, { program: 'gh', args: ['api', `repos/${file.owner}/${file.repo}/commits?${query}`] })
+  const last = (JSON.parse(log.stdout) as { sha: string }[])[0]
+  if (!last) return null
+  const commit = await runOrThrow(gh, { program: 'gh', args: ['api', `repos/${file.owner}/${file.repo}/commits/${last.sha}`] })
+  return renamedIn((JSON.parse(commit.stdout) as { files?: CommitFile[] }).files ?? [], file.path)
+}
+
 /** Commit `text` as the file on the PR's branch. Fails when the branch has a newer version than `file.sha`. */
 export async function commitFile(gh: CommandRunner, file: PrFile, text: string, message: string): Promise<{ sha: string; commitUrl: string }> {
   const res = await gh.run({
