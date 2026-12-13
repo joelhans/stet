@@ -3654,6 +3654,7 @@ name = "stet"
 version = "0.8.1"
 dependencies = [
  "fix-path-env",
+ "objc2-foundation",
  "serde",
  "serde_json",
  "shared_child",

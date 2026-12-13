@@ -71,6 +71,7 @@ export const browserPlatform: Platform = {
     window.open(url, '_blank', 'noopener')
   },
   menu: null,
+  contextMenu: null,
   onWindowClose: null,
   checkForUpdate: null,
   async openFile() {

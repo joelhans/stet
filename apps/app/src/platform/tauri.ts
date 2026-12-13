@@ -14,7 +14,7 @@ import { check } from '@tauri-apps/plugin-updater'
 import { relaunch } from '@tauri-apps/plugin-process'
 import type { CommandRequest, CommandResult, CommandRunner } from '@stet/core'
 import type { FileSystem, KeyValueStore, OpenedFile, Platform } from './index.js'
-import { tauriMenu } from './tauriMenu.js'
+import { tauriContextMenu, tauriMenu } from './tauriMenu.js'
 
 const FILTERS = [{ name: 'Markdown', extensions: ['md', 'mdx', 'markdown'] }]
 const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path
@@ -82,6 +82,7 @@ export const tauriPlatform: Platform = {
   },
   openURL: (url) => openUrl(url),
   menu: tauriMenu(),
+  contextMenu: navigator.userAgent.includes('Linux') ? null : tauriContextMenu,
   onWindowClose(mayClose) {
     void getCurrentWindow().onCloseRequested(async (e) => {
       if (!(await mayClose())) e.preventDefault()

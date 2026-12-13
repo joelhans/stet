@@ -48,6 +48,13 @@ export interface Platform {
   /** The native menu bar. Desktop only; the browser build keeps Open, Save, and Settings in the header. */
   menu: AppMenu | null
   /**
+   * Shows Stet's own right-click menu at a point in the window, in place of
+   * the system's, which offers Writing Tools on macOS. Null where the system
+   * menu stays: the browser build, and Linux, whose menu has no writing tools
+   * and where native Cut, Copy and Paste items do nothing in Tauri.
+   */
+  contextMenu: ((items: ContextItem[], x: number, y: number) => Promise<void>) | null
+  /**
    * Asks `mayClose` before the window closes (the close button, Close Window,
    * Quit) and keeps it open when that resolves false. Desktop only.
    */
@@ -58,6 +65,9 @@ export interface Platform {
    */
   checkForUpdate: (() => Promise<AppUpdate | null>) | null
 }
+
+/** An item of the right-click menu: an edit the system carries out (with its own shortcut and label), or Stet's own. */
+export type ContextItem = 'cut' | 'copy' | 'paste' | 'selectAll' | 'separator' | { text: string; run: () => void }
 
 /** A newer Stet, already downloaded. */
 export interface AppUpdate {

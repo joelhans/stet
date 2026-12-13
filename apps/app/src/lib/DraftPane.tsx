@@ -8,6 +8,7 @@ import { foldPreamble, preambleExtension } from '../editor/preamble.js'
 import { findExtension } from '../editor/find.js'
 import { readingExtension, setHere } from '../editor/reading.js'
 import { askExtension } from '../editor/ask.js'
+import { contextMenuExtension } from '../editor/contextMenu.js'
 import { findQuote } from '@stet/core'
 import { draftLabel, type Draft } from './drafts.js'
 
@@ -51,6 +52,7 @@ export function DraftPane(p: DraftPaneProps) {
           findExtension(),
           readingExtension(),
           askExtension(() => latest.current.onAsk),
+          contextMenuExtension(() => latest.current.onAsk),
         ],
       }),
     })

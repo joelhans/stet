@@ -160,7 +160,14 @@ A writing tool where AI critiques and questions but never writes.
   frontmatter highlighting), `find.ts` (find and replace: CodeMirror's own
   search with Stet's bar across the top, ⌘F, a match count, match case,
   Replace and Replace all; matches are a warm highlighter tint, never the
-  accent), `preamble.ts` (frontmatter and the MDX
+  accent), `contextMenu.ts` (right-clicking either draft opens Stet's own
+  native menu, `platform.contextMenu`: Ask Stet about this passage while
+  asking is on, Cut, Copy, Paste, Select All, Find…, never the system's
+  Writing Tools; Option-right-click on macOS, Shift elsewhere, opens the
+  system menu whole; Linux keeps the system menu, which has no writing
+  tools. The working draft is spell checked, with autocorrect off; on macOS
+  `lib.rs` registers WebKit's "Check Spelling While Typing" as on, since it
+  ships off), `preamble.ts` (frontmatter and the MDX
   `import`/`export` lines start folded, each under one quiet line such as
   "3 imports, 1 export" that unfolds on a click; an unfolded one shows a
   "Hide" pill after its first line that folds it again), `reading.ts` (a curly brace in the left margin spanning
