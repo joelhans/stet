@@ -88,6 +88,8 @@ export interface MenuActions {
   openRecent(path: string): void
   save(): void
   commit(): void
+  /** Look at the PR's branch now and bring in a newer version. */
+  pullPr(): void
   openPrOnGitHub(): void
   settings(): void
   find(): void

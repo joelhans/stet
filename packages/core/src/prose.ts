@@ -14,7 +14,9 @@
  * carries its content elsewhere, so it leaves a same-length `[Snippet]` marker
  * (blank when the tag is shorter than its name): the model is told a marker
  * stands for content the reader sees and it does not, so it stops asking the
- * writer to explain what the component already covers. Code fences and inline
+ * writer to explain what the component already covers. A `{NAME}` or `{post.count}`
+ * expression is a value the page fills in, so it keeps its name between brackets,
+ * `[NAME]`, the same length; any other expression is blanked. Code fences and inline
  * code are left alone; what is in them is code the reader sees.
  */
 export function proseOf(doc: string): string {
@@ -43,6 +45,8 @@ export function proseOf(doc: string): string {
 /** `<Tag attr="x">`, `</Tag>`, `<Tag />`, HTML tags too; and `{expression}`. */
 const TAG = /<\/?[A-Za-z][\w.:-]*(?:\s[^<>]*)?\/?>/g
 const EXPRESSION = /\{[^{}\n]*\}/g
+/** An expression that is only a name, `{NUMBER_ACCOUNTS_SUSPENDED}` or `{frontmatter.date}`: a value the reader sees. */
+const VALUE = /^\{\s*[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\s*\}$/
 const TAG_OPEN = /<[A-Za-z][\w.:-]*(?:\s[^<>]*)?$/
 const SELF_CLOSING_LINE = /^(\s*)(<([A-Za-z][\w.:-]*)(?:\s[^<>]*)?\/>)(\s*)$/
 
@@ -79,7 +83,7 @@ function maskMarkup(line: string, open: OpenTag, selfClosesAhead: () => boolean)
     .split(/(`[^`]*`)/)
     .map((part, i) => {
       if (i % 2 === 1) return part // inside inline code
-      let p = part.replace(TAG, blank).replace(EXPRESSION, blank)
+      let p = part.replace(TAG, blank).replace(EXPRESSION, (e) => (VALUE.test(e) ? `[${e.slice(1, -1)}]` : blank(e)))
       const unclosed = TAG_OPEN.exec(p)
       if (unclosed) {
         const name = /^<([\w.:-]+)/.exec(unclosed[0])?.[1] ?? ''

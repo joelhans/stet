@@ -155,6 +155,11 @@ export function App() {
   const [prNewer, setPrNewer] = useState<{ text: string; sha: string; conflicts: number } | null>(null)
   /** The branch's newer version was merged into the edits here; `conflicts` places are marked in the draft. */
   const [prMerged, setPrMerged] = useState<{ conflicts: number } | null>(null)
+  /**
+   * What the last look at the PR's branch found, when the writer must hear it: it failed (so the
+   * draft may be behind the branch without knowing), or, when they asked, that nothing is newer.
+   */
+  const [prSync, setPrSync] = useState<{ failed: string } | { upToDate: true } | null>(null)
   const [showOpenPr, setShowOpenPr] = useState(false)
   const [showCommit, setShowCommit] = useState(false)
   const [editorKey, setEditorKey] = useState(0)
@@ -441,18 +446,23 @@ export function App() {
    * edits here the working copy just takes the branch's version; with them,
    * the writer picks.
    */
-  async function checkPr(path: string, pr: PrFile) {
+  async function checkPr(path: string, pr: PrFile, asked = false) {
     let remote: { text: string; sha: string }
     try {
       remote = await fetchFile(platform.commands!, pr)
     } catch (e) {
-      console.error(e)
+      // A check that cannot reach the branch must say so: otherwise a draft behind the branch looks up to date.
+      if (latest.current.file !== path) return
+      const gone = /404|Not Found/i.test(errorText(e))
+      setPrSync({ failed: gone ? `${pr.path} is not on ${pr.branch} any more. It may have been moved or renamed, or the branch deleted.` : errorText(e).replace(/\s*\(https?:[^)]*\)/g, '') })
       return
     }
     const v = view.current
     // A commit made here while this looked is not someone else's change.
     const now = latest.current.prFile
-    if (!v || !now || latest.current.file !== path || remote.sha === now.sha) return
+    if (!v || !now || latest.current.file !== path) return
+    setPrSync(asked && remote.sha === now.sha ? { upToDate: true } : null)
+    if (remote.sha === now.sha) return
     if (!latest.current.dirty && v.state.doc.toString() === now.base) return void (await takeBranchVersion(remote))
     // Edits on both sides: what only one side changed merges on its own; the writer decides only where both changed the same passage.
     const { conflicts } = merge3(now.base, v.state.doc.toString(), remote.text, now.branch)
@@ -1756,6 +1766,7 @@ export function App() {
     setUncommitted(pr !== null && text !== pr.base)
     setPrNewer(null)
     setPrMerged(null)
+    setPrSync(null)
     const key = fileKey(handle, name)
     const recordOn = path !== null && (await isRecording(key))
     setDirty(false)
@@ -2016,6 +2027,7 @@ export function App() {
       })(),
     save: () => void save(),
     commit: () => prFile && uncommitted && setShowCommit(true),
+    pullPr: () => prFile && void checkPr(latest.current.file, prFile, true),
     openPrOnGitHub: () => prFile && void platform.openURL(prFile.url),
     settings: () => setShowSettings(true),
     find: findInDraft,
@@ -2139,8 +2151,8 @@ export function App() {
 
       <main className="grid min-h-0">
         <div className="grid min-h-0 grid-rows-[auto_1fr]">
-          {(prNewer !== null || prMerged !== null || onDisk !== null || updateBar !== null || shownLoginBar !== null) && (
-            <div>
+          {(prNewer !== null || prMerged !== null || prSync !== null || onDisk !== null || updateBar !== null || shownLoginBar !== null) && (
+            <div className="min-w-0">
               {shownLoginBar !== null && (
                 <div className="flex items-center gap-2.5 border-b border-line bg-caution/10 px-3.5 py-1.5 text-[13px]" role="status">
                   <AlertCircle size={14} strokeWidth={2} className="shrink-0 text-caution" aria-hidden />
@@ -2216,6 +2228,27 @@ export function App() {
                   <button onClick={() => void keepMine()} title="Keep the text here; the next commit replaces the branch's version">
                     Keep mine
                   </button>
+                </div>
+              )}
+              {prSync !== null && prFile && (
+                <div
+                  className={`flex min-w-0 items-center gap-2.5 border-b border-line px-3.5 py-1.5 text-[13px] ${'failed' in prSync ? 'bg-caution/10' : 'bg-accent-soft'}`}
+                  role="status"
+                >
+                  {'failed' in prSync && <AlertCircle size={14} strokeWidth={2} className="shrink-0 text-caution" aria-hidden />}
+                  <span className="min-w-0 flex-1 truncate" title={'failed' in prSync ? prSync.failed : undefined}>
+                    {'failed' in prSync ? (
+                      <>
+                        Couldn't check {prFile.branch} for a newer {fileName}, so this may not be the latest. {prSync.failed}
+                      </>
+                    ) : (
+                      <>
+                        <strong>{fileName}</strong> is up to date with {prFile.branch}.
+                      </>
+                    )}
+                  </span>
+                  {'failed' in prSync && <button onClick={() => void checkPr(latest.current.file, prFile, true)}>Try again</button>}
+                  <button onClick={() => setPrSync(null)}>OK</button>
                 </div>
               )}
               {prMerged !== null && (

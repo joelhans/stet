@@ -56,7 +56,10 @@ A writing tool where AI critiques and questions but never writes.
   interface. A critic yields drafts in batches (`AsyncIterable<Draft[]>`) and
   gets its earlier notes back as `prior` with the writer's replies.
   `prose.ts` masks frontmatter, imports, JSX/HTML tags and `{…}` expressions
-  so the critic (and the heuristic critic) see only prose; a self-closing
+  so the critic (and the heuristic critic) see only prose; an expression that
+  is only a name (`{NUMBER_ACCOUNTS_SUSPENDED}`, `{post.date}`) keeps it as
+  `[NAME]`, which the prompt rules say is a value the page fills in, never
+  a blank (`findQuote` lets a quote's brackets match the draft's braces); a self-closing
   component alone on a line leaves a same-length `[Name]` marker, and the
   prompt rules say a marker is content the reader sees and the model does
   not, so it never asks the writer to explain what the component covers. `sections.ts` cuts
@@ -254,7 +257,7 @@ A writing tool where AI critiques and questions but never writes.
   Draft and fills Open Recent): Stet (About, Check for updates…,
   Settings… ⌘,, Hide, Quit),
   File (New ⌘N, Open… ⌘O, Open PR… ⌘⇧O, Open Recent, Save ⌘S, Commit to
-  Branch… ⌘⇧C, Open PR on GitHub, Export Session…, Close Window), Edit (Tauri's own
+  Branch… ⌘⇧C, Pull from Branch, Open PR on GitHub, Export Session…, Close Window), Edit (Tauri's own
   Undo, Redo, Cut, Copy, Paste, Select All, which the draft needs, and
   Find… ⌘F), View (Brief ⌘⇧B, Reader Card ⌘⇧L, Notes in Margin ⌘⇧M,
   Earlier Draft ⌘⇧D, Read Again ⌘R, Full Screen), Window, and Help (Show
@@ -647,8 +650,11 @@ A writing tool where AI critiques and questions but never writes.
   text (`base`); the header shows Commit (only while the copy differs from
   `base`) and the repo and branch, which open the PR in the browser. Commit
   saves, then PUTs the file to the branch against that sha: one file, one
-  commit, no clone. The branch is checked on opening, before a commit, and
-  whenever the window regains focus; when it has moved on, an untouched copy
+  commit, no clone. The branch is checked on opening, before a commit,
+  whenever the window regains focus, and on File ▸ Pull from Branch (which
+  says so when nothing is newer); a check that cannot reach the branch (gh
+  signed out, offline, the file moved or renamed there) says so in a bar
+  over the draft with Try again, never silently (`prSync`). When it has moved on, an untouched copy
   just takes the new version; with edits here it is
   merged three ways against `base` (`lib/merge.ts`, `merge3`: paragraphs,
   then words within a paragraph both changed). With nothing both sides
