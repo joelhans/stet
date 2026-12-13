@@ -64,7 +64,22 @@ fn maximize_first_launch(app: &tauri::App) {
     }
 }
 
+/// WebKit ships with "Check Spelling While Typing" off for the whole app,
+/// which the draft's `spellcheck` attribute cannot override. Registered as a
+/// default, so a writer who turns it off (Option-right-click, Spelling and
+/// Grammar) keeps that choice.
+#[cfg(target_os = "macos")]
+fn check_spelling_while_typing() {
+    use objc2_foundation::{NSDictionary, NSNumber, NSString, NSUserDefaults};
+    let key = NSString::from_str("WebContinuousSpellCheckingEnabled");
+    let on = NSNumber::new_bool(true);
+    let defaults = NSDictionary::from_slices(&[&*key], &[on.as_ref()]);
+    unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&defaults) };
+}
+
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    check_spelling_while_typing();
     // Without this, a GUI app launched from the Dock/Finder sees only
     // /usr/bin:/bin and never finds the CLIs installed via npm, brew, or curl.
     if let Err(e) = fix_path_env::fix() {

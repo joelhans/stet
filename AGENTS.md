@@ -160,7 +160,14 @@ A writing tool where AI critiques and questions but never writes.
   frontmatter highlighting), `find.ts` (find and replace: CodeMirror's own
   search with Stet's bar across the top, ⌘F, a match count, match case,
   Replace and Replace all; matches are a warm highlighter tint, never the
-  accent), `preamble.ts` (frontmatter and the MDX
+  accent), `contextMenu.ts` (right-clicking either draft opens Stet's own
+  native menu, `platform.contextMenu`: Ask Stet about this passage while
+  asking is on, Cut, Copy, Paste, Select All, Find…, never the system's
+  Writing Tools; Option-right-click on macOS, Shift elsewhere, opens the
+  system menu whole; Linux keeps the system menu, which has no writing
+  tools. The working draft is spell checked, with autocorrect off; on macOS
+  `lib.rs` registers WebKit's "Check Spelling While Typing" as on, since it
+  ships off), `preamble.ts` (frontmatter and the MDX
   `import`/`export` lines start folded, each under one quiet line such as
   "3 imports, 1 export" that unfolds on a click; an unfolded one shows a
   "Hide" pill after its first line that folds it again), `reading.ts` (a curly brace in the left margin spanning
@@ -243,11 +250,11 @@ A writing tool where AI critiques and questions but never writes.
   command and shortcut is in the native menu bar
   (`platform/tauriMenu.ts`, built from the webview with Tauri's menu API
   and set once; App's `menuActions` are what each item calls, and
-  `platform.menu.update` enables Commit, Open PR on GitHub and Earlier
+  `platform.menu.update` enables Commit, Open PR on GitHub, Export Session… and Earlier
   Draft and fills Open Recent): Stet (About, Check for updates…,
   Settings… ⌘,, Hide, Quit),
   File (New ⌘N, Open… ⌘O, Open PR… ⌘⇧O, Open Recent, Save ⌘S, Commit to
-  Branch… ⌘⇧C, Open PR on GitHub, Close Window), Edit (Tauri's own
+  Branch… ⌘⇧C, Open PR on GitHub, Export Session…, Close Window), Edit (Tauri's own
   Undo, Redo, Cut, Copy, Paste, Select All, which the draft needs, and
   Find… ⌘F), View (Brief ⌘⇧B, Reader Card ⌘⇧L, Notes in Margin ⌘⇧M,
   Earlier Draft ⌘⇧D, Read Again ⌘R, Full Screen), Window, and Help (Show
@@ -527,6 +534,18 @@ A writing tool where AI critiques and questions but never writes.
   This file has "Reset this file…" for the open file: after asking once
   inline it forgets every draft, pass, note, and conversation (`startOver(true)`);
   the text as it stands becomes Draft 1 and the brief stays.
+  It also has "Record this session" (desktop only, off by default, kept per
+  file and applied at once; `lib/recorder.ts`): from then on every model call
+  is written with its exact request and the raw output before the harness
+  filters it (`recordingClient` and, for lookups, `recordingRunner` in
+  `packages/ai/src/record.ts`; the call's kind is its schema's name), the
+  draft as each call read it (full text the first time, then a `splice`
+  against the last snapshot; `draftAt` names it), and what the writer and
+  Stet did (`writer`, `stet` lines), one JSON object per line under
+  `recordings/` in the app's data folder. A reset keeps it. File ▸ Export
+  Session… writes it out as `<name>.stet-session.jsonl` with the session
+  and brief as they stand on the last line. It exists to replay real
+  sessions against changed prompts; nothing is sent anywhere.
   Its House guide holds an optional guide (`HouseGuide`: a file the writer
   picked, re-read from its path before each run on desktop; `readGuide`).
   Per-note replies use `Thread.tsx`. Every reply box is its `Composer`:
@@ -716,6 +735,31 @@ app as it is. Fix bugs and hiccups; build features when Joel asks for them.
   tags `v0.3.0`, creates the draft release, and starts the desktop builds
   on that tag; every build's installers land on that one draft (created
   first so the jobs do not each make their own) to publish by hand.
+  Joel writes every release's notes himself. Once the draft exists, an
+  agent sets its body (`gh release edit vX.Y.Z --notes-file`, never the
+  title) to the template below, with one bullet per change a writer would
+  notice since the last tag, under New or Changed (drop a heading with
+  none), and fills in only each bullet's bold lead, a few plain words
+  ending in a period. The opening line and the text after each bold lead
+  stay TK for Joel, and the Install section stays as it is:
+
+  ```markdown
+  TK
+
+  ## New
+
+  - **TK.** TK
+
+  ## Changed
+
+  - **TK.** TK
+
+  ## Install
+
+  The macOS app is signed. On Windows, if SmartScreen stops the installer, click **More info**, then **Run anyway**.
+
+  Then install and log into [Claude Code](https://code.claude.com/docs/en/overview) or [Codex](https://developers.openai.com/codex/cli) from a terminal.
+  ```
   The builds sign each update bundle with the `TAURI_SIGNING_PRIVATE_KEY`
   secret (and its password); without the secret the builds fail. One
   job after them, `updater-json`, writes the release's `latest.json`

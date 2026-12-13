@@ -14,7 +14,7 @@ import { check } from '@tauri-apps/plugin-updater'
 import { relaunch } from '@tauri-apps/plugin-process'
 import type { CommandRequest, CommandResult, CommandRunner } from '@stet/core'
 import type { FileSystem, KeyValueStore, OpenedFile, Platform } from './index.js'
-import { mac, tauriMenu } from './tauriMenu.js'
+import { mac, tauriContextMenu, tauriMenu } from './tauriMenu.js'
 
 const FILTERS = [{ name: 'Markdown', extensions: ['md', 'mdx', 'markdown'] }]
 const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path
@@ -52,6 +52,7 @@ const commands: CommandRunner = {
 const files: FileSystem = {
   read: (path) => readTextFile(path),
   write: (path, text) => writeTextFile(path, text),
+  append: (path, text) => writeTextFile(path, text, { append: true }),
   exists: (path) => exists(path),
   mkdir: (path) => mkdir(path, { recursive: true }),
   dataDir: () => appLocalDataDir(),
@@ -62,6 +63,12 @@ export const tauriPlatform: Platform = {
   store: jsonStore,
   commands,
   files,
+  async exportFile(suggestedName, text) {
+    const path = await saveDialog({ defaultPath: suggestedName, filters: [{ name: 'Stet session', extensions: ['jsonl'] }] })
+    if (!path) return false
+    await writeTextFile(path, text)
+    return true
+  },
   // The folder is watched, not the file: editors and git replace a file by
   // writing a new one and renaming it over the old, which a watch on the
   // file itself loses track of.
@@ -83,6 +90,7 @@ export const tauriPlatform: Platform = {
   openURL: (url) => openUrl(url),
   menu: tauriMenu(),
   ...(mac ? { setDockIcon: (png: number[] | null) => invoke<void>('set_dock_icon', { png }) } : {}),
+  contextMenu: navigator.userAgent.includes('Linux') ? null : tauriContextMenu,
   onWindowClose(mayClose) {
     void getCurrentWindow().onCloseRequested(async (e) => {
       if (!(await mayClose())) e.preventDefault()

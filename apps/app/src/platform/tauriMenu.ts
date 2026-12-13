@@ -8,15 +8,31 @@
 import { Menu, MenuItem, Submenu, type MenuItemOptions, type PredefinedMenuItemOptions } from '@tauri-apps/api/menu'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getVersion } from '@tauri-apps/api/app'
-import type { AppMenu, MenuActions, MenuState } from './index.js'
+import { LogicalPosition } from '@tauri-apps/api/dpi'
+import type { AppMenu, ContextItem, MenuActions, MenuState } from './index.js'
 
 export const mac = navigator.userAgent.includes('Mac')
 const sep: PredefinedMenuItemOptions = { item: 'Separator' }
+
+const PREDEFINED = { cut: 'Cut', copy: 'Copy', paste: 'Paste', selectAll: 'SelectAll', separator: 'Separator' } as const
+
+/**
+ * The right-click menu, a native menu like the menu bar so screen readers and
+ * keyboard navigation treat it as one. The edits are the system's own items,
+ * which act on the focused draft as the Edit menu's do.
+ */
+export async function tauriContextMenu(items: ContextItem[], x: number, y: number) {
+  const menu = await Menu.new({
+    items: items.map((i) => (typeof i === 'string' ? { item: PREDEFINED[i] } : { text: i.text, action: i.run })),
+  })
+  await menu.popup(new LogicalPosition(x, y))
+}
 
 interface Live {
   commit: MenuItem
   onGitHub: MenuItem
   pane: MenuItem
+  exportSession: MenuItem
   recent: Submenu
 }
 
@@ -36,6 +52,7 @@ export function tauriMenu(): AppMenu {
     const commit = await MenuItem.new({ ...item('Commit to Branch…', 'CmdOrCtrl+Shift+C', (a) => a.commit()), enabled: false })
     const onGitHub = await MenuItem.new({ ...item('Open PR on GitHub', undefined, (a) => a.openPrOnGitHub()), enabled: false })
     const pane = await MenuItem.new({ ...item('Earlier Draft', 'CmdOrCtrl+Shift+D', (a) => a.pane()), enabled: false })
+    const exportSession = await MenuItem.new({ ...item('Export Session…', undefined, (a) => a.exportSession()), enabled: false })
     const recent = await Submenu.new({ text: 'Open Recent', enabled: false, items: [] })
     const settings = item(mac ? 'Settings…' : 'Settings', 'CmdOrCtrl+,', (a) => a.settings())
     // Quit closes the window rather than ending the app outright, so unsaved edits are asked about first (`onWindowClose`); the app ends with its last window.
@@ -52,6 +69,7 @@ export function tauriMenu(): AppMenu {
         item('Save', 'CmdOrCtrl+S', (a) => a.save()),
         commit,
         onGitHub,
+        exportSession,
         sep,
         // On macOS Settings and Quit live in the app menu.
         ...(mac ? [{ item: 'CloseWindow' } as const] : [settings, sep, quit]),
@@ -128,7 +146,7 @@ export function tauriMenu(): AppMenu {
     }
     menus.push(help)
     await (await Menu.new({ items: menus })).setAsAppMenu()
-    return { commit, onGitHub, pane, recent }
+    return { commit, onGitHub, pane, exportSession, recent }
   }
 
   async function apply(state: MenuState) {
@@ -136,6 +154,7 @@ export function tauriMenu(): AppMenu {
     await m.commit.setEnabled(state.pr && state.uncommitted)
     await m.onGitHub.setEnabled(state.pr)
     await m.pane.setEnabled(state.drafts)
+    await m.exportSession.setEnabled(state.recording)
     const recent = JSON.stringify(state.recent)
     if (recent === shownRecent) return
     shownRecent = recent

@@ -63,6 +63,7 @@ export const browserPlatform: Platform = {
   // A web page cannot spawn claude, codex, git, or gh, nor read a repo.
   commands: null,
   files: null,
+  exportFile: null,
   watchFile: null,
   async pickDirectory() {
     return null
@@ -71,6 +72,7 @@ export const browserPlatform: Platform = {
     window.open(url, '_blank', 'noopener')
   },
   menu: null,
+  contextMenu: null,
   onWindowClose: null,
   checkForUpdate: null,
   async openFile() {

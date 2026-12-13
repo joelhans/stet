@@ -10,6 +10,8 @@ import type { CommandRunner } from '@stet/core'
 export interface FileSystem {
   read(path: string): Promise<string>
   write(path: string, text: string): Promise<void>
+  /** Adds to the end of the file, creating it when it is missing. */
+  append(path: string, text: string): Promise<void>
   exists(path: string): Promise<boolean>
   /** Creates the folder and any missing parents. */
   mkdir(path: string): Promise<void>
@@ -41,6 +43,8 @@ export interface Platform {
    * watching. Desktop only.
    */
   watchFile: ((path: string, onChange: () => void) => Promise<() => void>) | null
+  /** Asks where to save a session recording (File ▸ Export Session…) and writes it there; false when the writer cancelled. Desktop only. */
+  exportFile: ((suggestedName: string, text: string) => Promise<boolean>) | null
   /** Folder picker returning an absolute path. Desktop only. */
   pickDirectory(): Promise<string | null>
   /** Open a web page in the writer's browser. */
@@ -49,6 +53,13 @@ export interface Platform {
   menu: AppMenu | null
   /** Change the running app's Dock icon, or restore the bundled icon with null. macOS only. */
   setDockIcon?(png: number[] | null): Promise<void>
+  /**
+   * Shows Stet's own right-click menu at a point in the window, in place of
+   * the system's, which offers Writing Tools on macOS. Null where the system
+   * menu stays: the browser build, and Linux, whose menu has no writing tools
+   * and where native Cut, Copy and Paste items do nothing in Tauri.
+   */
+  contextMenu: ((items: ContextItem[], x: number, y: number) => Promise<void>) | null
   /**
    * Asks `mayClose` before the window closes (the close button, Close Window,
    * Quit) and keeps it open when that resolves false. Desktop only.
@@ -60,6 +71,9 @@ export interface Platform {
    */
   checkForUpdate: (() => Promise<AppUpdate | null>) | null
 }
+
+/** An item of the right-click menu: an edit the system carries out (with its own shortcut and label), or Stet's own. */
+export type ContextItem = 'cut' | 'copy' | 'paste' | 'selectAll' | 'separator' | { text: string; run: () => void }
 
 /** A newer Stet, already downloaded. */
 export interface AppUpdate {
@@ -86,6 +100,7 @@ export interface MenuActions {
   reread(): void
   welcome(): void
   checkForUpdate(): void
+  exportSession(): void
 }
 
 /** What the menus show: which items apply to the open file, and the files under Open Recent. */
@@ -93,6 +108,8 @@ export interface MenuState {
   pr: boolean
   uncommitted: boolean
   drafts: boolean
+  /** The open file is being recorded, so there is a session to export. */
+  recording: boolean
   recent: { path: string; label: string }[]
 }
 

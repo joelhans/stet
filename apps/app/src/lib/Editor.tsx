@@ -11,6 +11,7 @@ import type { PrFile } from './github.js'
 import { foldPreamble, preambleExtension } from '../editor/preamble.js'
 import { findExtension } from '../editor/find.js'
 import { askExtension } from '../editor/ask.js'
+import { contextMenuExtension, spellcheck } from '../editor/contextMenu.js'
 import { conflictsExtension } from '../editor/conflicts.js'
 import { wordCount } from '@stet/core'
 
@@ -67,6 +68,8 @@ export function Editor(props: EditorProps) {
           findExtension(),
           conflictsExtension(),
           askExtension(() => latest.current.onAsk),
+          contextMenuExtension(() => latest.current.onAsk),
+          spellcheck,
           EditorView.updateListener.of((update) => {
             // Before onDocChange, so it weighs the text against the base that goes with it.
             for (const tr of update.transactions)

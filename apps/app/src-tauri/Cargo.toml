@@ -1,6 +1,6 @@
 [package]
 name = "stet"
-version = "0.8.1"
+version = "0.9.0"
 description = "A writing tool that reads and asks. It never writes."
 authors = ["Joel Hans"]
 license = "MIT"
@@ -36,7 +36,7 @@ tauri-plugin-process = "2.4.0"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSResponder", "NSImage"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["NSData"] }
+objc2-foundation = { version = "0.3", features = ["NSData", "NSUserDefaults", "NSDictionary", "NSString", "NSValue"] }
 
 [profile.release]
 codegen-units = 1
