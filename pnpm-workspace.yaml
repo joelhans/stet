@@ -1,3 +1,11 @@
 packages:
   - apps/*
   - packages/*
+
+# CVE-2026-140097: Vite dev servers before 8.3.7 run code a request injects.
+# Hold every copy of Vite, direct or through Astro and Vitest, to a fixed one.
+minimumReleaseAgeExclude:
+  - vite@8.4.3
+
+overrides:
+  vite: ^8.4.3
