@@ -62,6 +62,7 @@ import { type AskAbout, ShapeCard } from './lib/ShapeCard.js'
 import { NoteMargin, type LineBubble } from './lib/NoteBubble.js'
 import { CARD_DEFAULT, loadCardWidth, loadDraftWidth, loadMarginOpen, saveCardWidth, saveDraftWidth, saveMarginOpen } from './lib/marginStore.js'
 import { CLOSE_LANDS_MS, type NoteContext } from './lib/NoteCard.js'
+import { ModelNotice } from './lib/ModelNotice.js'
 import { SettingsPage } from './lib/SettingsPage.js'
 import { Welcome } from './lib/Welcome.js'
 import { isSample, SAMPLE_BRIEF, SAMPLE_NAME, SAMPLE_TEXT, samplePath } from './lib/sample.js'
@@ -72,7 +73,7 @@ import { loadBrief, moveBrief, saveBrief } from './lib/briefStore.js'
 import { draftsOf, MOVED_WORDS, startDraft as setDraftAside, wordCount, wordsChanged, type Draft } from './lib/drafts.js'
 import { preambleEnd } from './editor/preamble.js'
 import { DraftPane } from './lib/DraftPane.js'
-import { briefKey, currentPoint, DEFAULT_DEPTH, fileKey, loadSession, newPass, passTarget, pieceKey, readKey, reanchor, saveSession, TALK_KEY, moveSession, type ShapePass } from './lib/sessionStore.js'
+import { briefKey, currentPoint, DEFAULT_DEPTH, fileKey, loadSession, newPass, passTarget, readKey, reanchor, saveSession, TALK_KEY, moveSession, type ShapePass } from './lib/sessionStore.js'
 import { fileNameOf, forgetRecent, loadRecent, rememberRecent, shortDir, type RecentFile } from './lib/recentStore.js'
 import { commitFile, fetchFile, findRename, type PrFile, type PullRequest } from './lib/github.js'
 import { forgetPrFile, loadPrFile, savePrFile, workingCopyPath } from './lib/prStore.js'
@@ -215,7 +216,7 @@ export function App() {
   /** Bumped when editor lines move on screen, so the open pin card can follow its line. */
   const [layoutTick, setLayoutTick] = useState(0)
 
-  /** Conversations with the reader, keyed by note id or pieceKey(pass). In memory for the open file. */
+  /** The draft conversation and threads for individual notes and points. */
   const [discussions, setDiscussions] = useState<Record<string, DiscussionMessage[]>>({})
   const [discussBusy, setDiscussBusy] = useState<string | null>(null)
   /** Notes the reader is looking at again because their text changed. */
@@ -753,12 +754,19 @@ export function App() {
     if (v && v.state.field(notesField).pass !== activePass) v.dispatch({ effects: setNotesPass.of(activePass) })
   }, [activePass, editorKey])
 
-  /** Put an earlier Shape pass on screen: its notes, its letter, its conversation. The next read uses its focus. */
   function selectPass(id: string) {
     setActivePass(id)
     latest.current.activePass = id
     setSelectedId(null)
     setCardFace('letter')
+  }
+
+  /** A planned pass already has its points. Its first score comes from opening one. */
+  function goToPass(pass: ShapePass) {
+    if (workingPoint && pass.id !== activePass) keepHere(workingPoint.id)
+    selectPass(pass.id)
+    const next = pass.plan && currentPoint(pass)
+    if (next && next.status === 'open') openPoint(next.id)
   }
 
   /** Where a point's passage is in the draft now: the spot in hand, or the next one whose words are still there. */
@@ -814,9 +822,8 @@ export function App() {
 
   /** Turn the card to a point of the pass on screen and bring its passage into view. Stet opens a point nothing has been said about yet. */
   function openPoint(id: string) {
-    const previous = latest.current.passes.find((p) => p.id === latest.current.activePass)?.current
-    if (previous && previous !== id) keepHere(previous)
     const pass = latest.current.activePass
+    if (pass === activePass && workingPoint && workingPoint.id !== id) keepHere(workingPoint.id)
     const all = latest.current.passes.map((p) => (p.id === pass ? { ...p, current: id } : p))
     setPasses(all)
     latest.current.passes = all
@@ -1094,26 +1101,35 @@ export function App() {
    * message joins the talk, and a plan turns the card to it. A message sent
    * from the plan asks for the plan again, changed.
    */
-  async function talk(text: string, mode: 'talk' | 'plan') {
+  async function talk(text: string, mode: 'talk' | 'plan', about?: AskAbout) {
     const c = latest.current.client
     if (!c) return
-    rec.writer(mode === 'plan' ? 'plan' : 'reply', { thread: TALK_KEY, ...(text.trim() ? { text: text.trim() } : {}) })
+    if (about) setAskAbout(null)
+    rec.writer(mode === 'plan' ? 'plan' : 'reply', { thread: TALK_KEY, ...(text.trim() ? { text: text.trim() } : {}), ...(about ? { about } : {}) })
     discussAbort.current?.abort()
     const controller = new AbortController()
     discussAbort.current = controller
-    const sent: DiscussionMessage[] = [...(latest.current.discussions[TALK_KEY] ?? []), ...(text.trim() ? [{ role: 'writer' as const, text: text.trim() }] : [])]
+    const sent = [...(latest.current.discussions[TALK_KEY] ?? [])]
+    if (text.trim()) sent.push({ role: 'writer', text: text.trim(), ...(about ? { about } : {}) })
     setDiscussions((d) => ({ ...d, [TALK_KEY]: sent }))
     latest.current.discussions = { ...latest.current.discussions, [TALK_KEY]: sent }
     setDiscussErrors((e) => ({ ...e, [TALK_KEY]: '' }))
     setDiscussBusy(TALK_KEY)
     try {
-      const opts = { transcript: sent, doc: proseOf(view.current?.state.doc.toString() ?? ''), brief: latest.current.hasBrief ? latest.current.brief : null, signal: controller.signal }
+      const opts = {
+        transcript: sent,
+        doc: proseOf(view.current?.state.doc.toString() ?? ''),
+        brief: latest.current.hasBrief ? latest.current.brief : null,
+        impression: latest.current.passes.find((p) => p.id === latest.current.activePass)?.impression ?? null,
+        rewrite: rewriteOf(TALK_KEY),
+        signal: controller.signal,
+      }
       const reply = mode === 'plan' ? await proposePlan(c, opts) : await talkTurn(c, { ...opts, canLookUp: canLookUp() })
       if (controller.signal.aborted) return
       const thread = [...(latest.current.discussions[TALK_KEY] ?? sent), reply]
       setDiscussions((d) => ({ ...d, [TALK_KEY]: thread }))
       latest.current.discussions = { ...latest.current.discussions, [TALK_KEY]: thread }
-      if (reply.plan) setCardFace((face) => face === 'talk' ? 'plan' : face)
+      if (reply.plan) setCardFace((face) => face === 'talk' || face === 'letter' ? 'plan' : face)
       if (reply.read && text.trim()) {
         startPass(text.trim())
         setCardFace('letter')
@@ -1141,8 +1157,7 @@ export function App() {
     const made = latest.current.passes.filter((p) => p.plan === plan.id)
     if (made.length) {
       const at = made.find((p) => p.points.some((x) => x.status === 'open')) ?? made[0]!
-      selectPass(at.id)
-      openPoint((currentPoint(at) ?? at.points[0])!.id)
+      goToPass(at)
       return
     }
     const fresh = passesOf(plan, view.current?.state.doc.toString() ?? '')
@@ -1150,9 +1165,8 @@ export function App() {
     const all = [...kept, ...fresh]
     setPasses(all)
     latest.current.passes = all
-    selectPass(fresh[0]!.id)
+    goToPass(fresh[0]!)
     view.current?.dispatch({ effects: setNotesPass.of(fresh[0]!.id) })
-    openPoint(fresh[0]!.points[0]!.id)
   }
 
   /**
@@ -1253,7 +1267,7 @@ export function App() {
   function rewriteOf(key: string): Rewrite | undefined {
     const d = latest.current.drafting
     const last = d.drafts.at(-1)
-    if (!last || !key.startsWith(pieceKey(''))) return undefined
+    if (!last || key !== TALK_KEY) return undefined
     return { before: proseOf(last.text), beforeN: last.n, afterN: d.draft, answers: answersOf() }
   }
 
@@ -1973,19 +1987,17 @@ export function App() {
     await saveBrief(latest.current.file, next)
   }
 
-  /** One turn of a conversation with the reader about a note, or about the piece (note null). */
-  async function discuss(key: string, note: Note | null, text: string, about?: DiscussionMessage['about']) {
+  async function discuss(key: string, note: Note, text: string) {
     const c = latest.current.client
     if (!c) return
     discussAbort.current?.abort()
     const controller = new AbortController()
     discussAbort.current = controller
-    rec.writer('reply', { thread: key, text, ...(about ? { about } : {}) })
-    const sent: DiscussionMessage[] = [...(discussions[key] ?? []), { role: 'writer', text, ...(about ? { about } : {}) }]
+    rec.writer('reply', { thread: key, text })
+    const sent: DiscussionMessage[] = [...(discussions[key] ?? []), { role: 'writer', text }]
     setDiscussions((d) => ({ ...d, [key]: sent }))
     setDiscussErrors((e) => ({ ...e, [key]: '' }))
     setDiscussBusy(key)
-    const rewrite = rewriteOf(key)
     try {
       const doc = proseOf(view.current?.state.doc.toString() ?? '')
       const reply = await nextDiscussionTurn(c, {
@@ -1994,13 +2006,12 @@ export function App() {
         brief: latest.current.hasBrief ? latest.current.brief : null,
         note,
         impression: latest.current.passes.find((p) => p.id === latest.current.activePass)?.impression ?? null,
-        ...(rewrite ? { rewrite } : {}),
         canLookUp: canLookUp(),
         signal: controller.signal,
       })
       if (controller.signal.aborted) return
       // The reader called the note settled: close it, as a met revisit does. Only an open note; one the writer closed stays as they left it.
-      const current = reply.resolved && note ? view.current?.state.field(notesField).notes.find((n) => n.id === note.id) : undefined
+      const current = reply.resolved ? view.current?.state.field(notesField).notes.find((n) => n.id === note.id) : undefined
       if (current?.status === 'open') setNoteStatusTo(current, 'resolved', 'stet')
       else delete reply.resolved
       const thread = [...sent, reply]
@@ -2205,14 +2216,7 @@ export function App() {
         <div ref={fileMenu} popover="auto" id="file-actions" onToggle={(e) => { if (e.newState === 'open') setSeenLoginNotice(loginNotice) }} className="fixed top-19 left-[3vw] m-0 max-h-[calc(100dvh-5rem)] w-64 overflow-y-auto rounded-2xl border border-line bg-panel p-3 text-sm text-fg shadow-lg">
           <p className="truncate px-2 font-semibold" title={prFile?.path ?? filePath ?? fileName}>{fileName}</p>
           <p className="mb-2 px-2 text-xs text-muted">{dirty ? 'Unsaved · ' : ''}{criticLabel}</p>
-          {loginNotice && (
-            <p className="mx-2 mb-2 text-xs leading-relaxed" role="status">
-              <AlertCircle size={14} className="mr-1 inline text-caution" aria-hidden />
-              {loginNotice.split(/(`[^`]+`)/).map((part, i) =>
-                part.startsWith('`') ? <code key={i} className="rounded bg-wash px-1 whitespace-nowrap select-all">{part.slice(1, -1)}</code> : part,
-              )}
-            </p>
-          )}
+          {loginNotice && <ModelNotice text={loginNotice} className="mx-2 mb-2" />}
           <div className="grid" onClick={(e) => e.currentTarget.parentElement?.hidePopover()}>
             <button onClick={() => void newDraft()}>New draft</button>
             <button onClick={() => void open()}>Open…</button>
@@ -2472,7 +2476,7 @@ export function App() {
                     onSend={(id, text) => void talkPoint(id, 'reply', text)}
                     onCheck={(id) => void talkPoint(id, 'check')}
                     onJump={jumpToSpot}
-                    onSelectPass={selectPass}
+                    onSelectPass={goToPass}
                     onNewPass={startPass}
                     onNewReview={startReview}
                     onStartOver={() => startOver()}
@@ -2492,16 +2496,12 @@ export function App() {
                       setCardFace('talk')
                     }}
                     onPlanFace={() => setCardFace('plan')}
-                    onTalkSend={(text, mode) => void talk(text, mode)}
+                    onTalkSend={talk}
                     onAcceptPlan={acceptPlan}
                     onStartPlanDraft={(plan, blank) => startDraft([], blank, plan)}
                     rescoring={rescoring === activePass}
                     about={askAbout}
                     onClearAbout={() => setAskAbout(null)}
-                    onAskPiece={(text, about) => {
-                      setAskAbout(null)
-                      void discuss(pieceKey(activePass), null, text, about ?? undefined)
-                    }}
                   />
               </Activity>
             </Reader>

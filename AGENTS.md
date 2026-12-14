@@ -300,8 +300,8 @@ A writing tool where AI critiques and questions but never writes.
   `anchorSpots`, and on load every saved Shape note becomes
   a point with its id and thread, `notesIntoPoints`; see
   `docs/plan-docked-letter.md`);
-  `Session.passes`, never empty, and `Session.activePass`). Each pass has
-  its own conversation about the piece as a whole (`pieceKey(pass)`), a
+  `Session.passes`, never empty, and `Session.activePass`). Every pass shares
+  the draft's conversation (`TALK_KEY`; old `piece:` threads join it on load), a
   `Thread` under the letter and on the rewriting face ("Ask Stet about the
   rewrite…"), and the reader hears every pass's points so a new pass does
   not repeat them. In a later draft that conversation (and a lookup from
@@ -366,9 +366,10 @@ A writing tool where AI critiques and questions but never writes.
   request itself until then; the score dots and "Point 2 of 4" are in the dock's row above); a row of
   segments under it shows each point's state and goes to one on click (the
   points are not listed anywhere else). The header has two menus. The
-  title opens the pass picker, which only switches passes (picking one
-  puts its letter on screen and the next read uses its focus; nothing is
-  read just for picking): the passes with work left first; the passes a
+  title opens the pass picker. Picking a planned pass resumes its open
+  point or starts the first unfinished one. Its overview shows the focus
+  and points even before scoring. Other passes open on their letter.
+  The picker shows the passes with work left first; the passes a
   conversation planned together under "Planned in your conversation"
   with Open the conversation (the plan face, which leads with the plan's
   reasons and folds the conversation above it), or one "Conversation with
@@ -406,9 +407,9 @@ A writing tool where AI critiques and questions but never writes.
   App; one per draft, `TALK_KEY` in `Session.discussions`): the writer
   pastes notes or thinks out loud, and replies run as long as the question
   needs, laying out options with their costs. When Stet judges it settled
-  it asks (`ready`), and Plan the passes waits under its reply as a gray chip the writer can send; typing keeps talking. A read finishing never turns the card away from the talk, and a new message from New pass joins the draft's one conversation rather than starting another. `proposePlan` returns
+  it asks (`ready`), and Plan the passes waits under its reply. The writer can also use Plan the passes before Stet asks, or ask in words (`plan` in `talkSchema` calls `proposePlan`). A read finishing never turns the card away from the talk, and a new message from New pass joins the draft's one conversation rather than starting another. `proposePlan` returns
   a `Plan` on its reply (`DiscussionMessage.plan`): why this order, at
-  most `MAX_PLAN_PASSES` (3) passes of at most `MAX_POINTS` points with
+  most `MAX_PLAN_PASSES` (4) passes of at most `MAX_POINTS` points with
   their verbatim passages, one sentence per part of the brief the talk
   settled differently (only parts the brief has; Open the brief), and,
   when the talk landed on a different piece, why it is a rewrite. A point,

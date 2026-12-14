@@ -84,11 +84,11 @@ describe('createClaudeCliClient', () => {
     }
     // An ended login says "time limit"; it is a sign-in, not a usage limit.
     const ended = await fails({ code: 1, stderr: 'This login reached its time limit and cannot be renewed. Run claude setup-token.' })
-    expect(ended).toMatchObject({ code: SIGNED_OUT, message: 'Sign in to Claude again: run `claude auth login` in a terminal, then Read again.' })
+    expect(ended).toMatchObject({ code: SIGNED_OUT, message: 'Sign in to Claude again. Run `claude auth login` in a terminal.' })
     expect(failureLabel(ended)).toBe('Sign in again')
     // A run that reports the error in its JSON result.
     const spent = await fails({ code: 1, stdout: JSON.stringify({ type: 'result', subtype: 'success', is_error: true, result: "You've hit your limit · resets 3pm (America/Phoenix)" }) })
-    expect(spent).toMatchObject({ code: USAGE_LIMIT, message: "Your Claude plan's usage limit is reached; it resets at 3pm. Read again once it does." })
+    expect(spent).toMatchObject({ code: USAGE_LIMIT, message: 'You’ve reached your Claude usage limit. Try again at 3pm.' })
     expect(failureLabel(spent)).toBe('Limit reached')
     expect(failureLabel(new Error('boom'))).toBe('Read failed')
   })
@@ -97,9 +97,9 @@ describe('createClaudeCliClient', () => {
 describe('cliTrouble', () => {
   it('reads Codex in its own words and leaves other failures alone', () => {
     expect(cliTrouble('codex', "You've hit your usage limit. Try again in 2 hours 3 minutes.")?.message).toBe(
-      "Your ChatGPT plan's usage limit is reached; it resets in 2 hours 3 minutes. Read again once it does.",
+      'You’ve reached your ChatGPT usage limit. Try again in 2 hours 3 minutes.',
     )
-    expect(cliTrouble('codex', 'Not logged in. Please run `codex login`.')?.message).toBe('Sign in to Codex again: run `codex login` in a terminal, then Read again.')
+    expect(cliTrouble('codex', 'Not logged in. Please run `codex login`.')?.message).toBe('Sign in to Codex again. Run `codex login` in a terminal.')
     expect(cliTrouble('codex', 'stream disconnected before completion')).toBeNull()
   })
 })

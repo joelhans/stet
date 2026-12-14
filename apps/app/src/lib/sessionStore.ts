@@ -7,7 +7,7 @@ import { draftsOf, type Draft, type DraftPane } from './drafts.js'
 /** What the reader said about a file and what the writer said back, kept across launches. */
 export interface Session {
   notes: Note[]
-  /** Keyed by note id, plus `pieceKey(pass)` for each Shape pass's conversation about the piece. */
+  /** One draft conversation under TALK_KEY and separate threads by note or point id. */
   discussions: Record<string, DiscussionMessage[]>
   /** The step the writer was on in this file. */
   depth: Depth
@@ -38,8 +38,7 @@ export const briefKey = (b: { purpose: string; audience: string; promise: string
 
 /**
  * One Shape read with one purpose: what the writer asked it for, the
- * letter it gave, and (through `Note.pass` and `pieceKey`) its notes and
- * its conversation. A new focus is a new pass; earlier ones stay.
+ * letter it gave, and its points. A new focus is a new pass; earlier ones stay.
  */
 export interface ShapePass {
   id: string
@@ -78,10 +77,11 @@ export interface ShapePass {
 /** The discussion key of the talk that plans the passes; one per draft. */
 export const TALK_KEY = 'talk'
 
-/** The next pass of the same plan with a point still open, after this one; none when the plan is worked or the pass is not planned. */
+/** Continue in plan order, then circle back to any pass the writer skipped. */
 export const nextPlanned = (pass: ShapePass, passes: ShapePass[]): ShapePass | undefined => {
-  const planned = pass.plan ? passes.filter((p) => p.plan === pass.plan) : []
-  return planned.slice(planned.indexOf(pass) + 1).find((p) => p.points.some((x) => x.status === 'open'))
+  if (!pass.plan) return undefined
+  const at = passes.indexOf(pass)
+  return [...passes.slice(at + 1), ...passes.slice(0, at)].find((p) => p.plan === pass.plan && p.points.some((x) => x.status === 'open'))
 }
 
 /** The point the card works on: the one last opened while it is open, else the first open one, else the first. */
@@ -114,9 +114,6 @@ export const newPass = (focus?: string): ShapePass => ({
 
 /** What `Session.read` records for a step: Line, or one Shape pass. */
 export const readKey = (depth: Depth, pass: string): string => (depth === 'shape' ? `shape:${pass}` : depth)
-
-/** The discussion key for a pass's conversation about the piece as a whole. */
-export const pieceKey = (pass: string): string => `piece:${pass}`
 
 /** What a pass is called in the card: whose review it is, the reader's short name for the writer's request (the request itself until the first letter), or what it reads for without one. */
 export const passLabel = (pass: ShapePass): string =>
@@ -176,10 +173,13 @@ export async function loadSession(file: string, brief: string): Promise<Session 
       const { points: _none, ...first }: ShapePass = { ...newPass(''), impression: validImpression(s.impressions?.shape ?? s.impression) }
       saved = [first]
       notes = notes.map((n) => (atDepth(n.kind, 'shape') && !n.mechanical && !n.pass ? { ...n, pass: first.id } : n))
-      if (discussions.piece) {
-        discussions[pieceKey(first.id)] = discussions.piece
-        delete discussions.piece
-      }
+    }
+    // Old messages have no timestamps. Keep each thread intact in the order
+    // it first appeared, including conversations whose pass was replaced.
+    const threads = Object.keys(discussions).filter((k) => k === TALK_KEY || k === 'piece' || k.startsWith('piece:'))
+    if (threads.length) {
+      discussions[TALK_KEY] = threads.flatMap((k) => discussions[k]!)
+      for (const k of threads) if (k !== TALK_KEY) delete discussions[k]
     }
     // Shape works through points now: its notes, and its letters' moves, become each pass's points. A note's thread stays under its id.
     const migrated = notesIntoPoints(saved, notes)

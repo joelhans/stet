@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { DiscussionMessage } from '@stet/ai'
 import { ArrowUp, Check, ChevronDown, PenLine, Search, X } from 'lucide-react'
+import { ModelNotice } from './ModelNotice.js'
 import { Dots } from './Wordmark'
 
 export interface ThreadProps {
@@ -343,6 +344,10 @@ export function Thread({ messages, busy, error, canSend, placeholder, onSend, re
     if (grew && tail.current) revealInScroller(tail.current)
   }, [messages.length, busy, researching, !!footer])
 
+  useEffect(() => {
+    if (error && tail.current) revealInScroller(tail.current)
+  }, [error])
+
   const pending = busy || !!researching
   function submit() {
     const text = draft.trim()
@@ -352,19 +357,19 @@ export function Thread({ messages, busy, error, canSend, placeholder, onSend, re
   }
   return (
     <div className={fill ? 'flex min-h-0 min-w-0 flex-col gap-2' : 'grid min-w-0 gap-2'}>
-      {(messages.length > 0 || footer) && (
+      {(messages.length > 0 || footer || error) && (
         <div className={fill ? 'stet-scroll -mr-2 min-h-[120px] shrink pr-2' : ''} ref={pinBottom}>
           <ol className="m-0 grid gap-1.5">
             {messages.map((m, i) => (
               <ThreadMessage key={i} m={m} />
             ))}
             {pending && <PendingMessage researching={!!researching} onStop={onStopLookup} />}
+            {error && <li><ModelNotice text={error} className="py-1" /></li>}
             {!pending && footer}
           </ol>
           {fill && <div ref={tail} />}
         </div>
       )}
-      {error && <p className="leading-[1.45] break-words text-warn">{error}</p>}
       {about && <About about={about} onClear={onClearAbout} />}
       <Composer
         boxRef={box}

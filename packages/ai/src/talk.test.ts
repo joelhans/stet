@@ -55,6 +55,37 @@ describe('proposePlan', () => {
 })
 
 describe('talkTurn', () => {
+  it('turns a request to plan the rewrite into real passes, carrying the same context into planning', async () => {
+    const calls: string[] = []
+    const client: ModelClient = {
+      async generateJson({ schema, input }) {
+        calls.push(schema.name)
+        expect(input[0]!.content).toContain('We tried daily standups.')
+        expect(input[0]!.content).toContain('Explain the tradeoff.')
+        expect(input[0]!.content).toContain(DOC.trim())
+        expect(input[1]!.content).toContain('About this passage of Draft 2')
+        expect(input[2]!.content).toBe('Build the passes here in Stet.')
+        if (schema.name === 'talk_reply') return { plan: true, reply: '' }
+        return {
+          passes: ['Opening', 'Evidence', 'Close', 'Cleanup', 'Overflow'].map((label) => ({
+            label, focus: label, points: [{ text: 'Show the cost.', quotes: ['We tried daily standups.', 'Standups waste the morning'] }],
+          })),
+        }
+      },
+    }
+    const reply = await talkTurn(client, {
+      doc: DOC, brief: null,
+      rewrite: { before: 'We tried daily standups.', beforeN: 2, afterN: 3, answers: [{ kind: 'person', name: 'Sam', said: 'Explain the tradeoff.' }] },
+      transcript: [
+        { role: 'writer', text: 'Keep this idea.', about: { draft: 2, quote: 'daily standups' } },
+        { role: 'writer', text: 'Build the passes here in Stet.' },
+      ],
+    })
+    expect(calls).toEqual(['talk_reply', 'plan'])
+    expect(reply.plan?.passes.map((p) => p.label)).toEqual(['Opening', 'Evidence', 'Close', 'Cleanup'])
+    expect(reply.plan?.passes[0]!.points[0]!.quotes).toEqual(['Standups waste the morning'])
+  })
+
   const reply = (o: Record<string, unknown>, canLookUp: boolean) =>
     talkTurn({ generateJson: async () => ({ reply: 'Keep the thesis.', ready: false, lookup: '', ...o }) }, { transcript: TALK, doc: DOC, brief: null, canLookUp })
 

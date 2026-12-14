@@ -69,7 +69,7 @@ function resetsAt(text: string): string | null {
   const epoch = /limit reached\|(\d{9,13})/i.exec(text)
   if (epoch) {
     const n = Number(epoch[1])
-    return new Date(n < 1e12 ? n * 1000 : n).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    return 'at ' + new Date(n < 1e12 ? n * 1000 : n).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
   }
   const words = /(?:resets?|try again)\s+((?:at|in|on)\s+)?([^.·∙|\n(]+)/i.exec(text)
   if (!words) return null
@@ -84,11 +84,11 @@ function resetsAt(text: string): string | null {
  */
 export function cliTrouble(program: 'claude' | 'codex', text: string): ModelError | null {
   if (SIGNED_OUT_TEXT.test(text)) {
-    return new ModelError(`Sign in to ${program === 'claude' ? 'Claude' : 'Codex'} again: run \`${LOGIN[program]}\` in a terminal, then Read again.`, SIGNED_OUT)
+    return new ModelError(`Sign in to ${program === 'claude' ? 'Claude' : 'Codex'} again. Run \`${LOGIN[program]}\` in a terminal.`, SIGNED_OUT)
   }
   if (LIMIT_TEXT.test(text)) {
     const when = resetsAt(text)
-    return new ModelError(`Your ${VENDOR[program]} plan's usage limit is reached${when ? `; it resets ${when}` : ''}. Read again once it does.`, USAGE_LIMIT)
+    return new ModelError(`You’ve reached your ${VENDOR[program]} usage limit. Try again ${when ?? 'after it resets'}.`, USAGE_LIMIT)
   }
   return null
 }

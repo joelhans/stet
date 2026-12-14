@@ -15,7 +15,7 @@ export interface NoteContext {
   busyKey: string | null
   errors: Record<string, string>
   canDiscuss: boolean
-  onDiscuss: (key: string, note: Note | null, text: string) => void
+  onDiscuss: (key: string, note: Note, text: string) => void
   /** The thread a lookup is running in, if any. */
   researchKey: string | null
   /** Stop the lookup that is running. */

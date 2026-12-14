@@ -1,11 +1,11 @@
-import { findQuote, MAX_POINTS, offersWording, type Brief, type LetterPoint } from '@stet/core'
+import { findQuote, MAX_POINTS, offersWording, type Brief, type Impression, type LetterPoint } from '@stet/core'
 import type { JsonSchema, ModelClient } from './client.js'
-import { lookupRule, turnText, type DiscussionMessage } from './discuss.js'
+import { contextText, lookupRule, turnText, type DiscussionMessage, type Rewrite } from './discuss.js'
 import { attribution, briefToText } from './prompts.js'
 import { parseReader, readerSchema } from './schemas.js'
 
 /** The most passes a plan holds; each holds at most `MAX_POINTS` points. */
-export const MAX_PLAN_PASSES = 3
+export const MAX_PLAN_PASSES = 4
 
 /** One pass of a plan: the reader's short name for it, what it reads for (its focus), and its points in the order to work them. */
 export interface PlanPass {
@@ -42,7 +42,8 @@ Rules you never break:
 - Say what you think. When the writer weighs a decision, lay out the two or three real ways to go, say what each costs the reader, and recommend one. Push back when something they want would cost the reader; on voice, tone, and their sense of their reader, they have the last word.
 - Take what they paste seriously: pull out what changes the draft (a correction of fact, a missing piece, an angle, a deadline) and say so plainly. Do not summarize it back at length.
 - A reply is as long as the question needs, in short plain paragraphs; no headings. Lead with your answer. Ask at most one question, at the end.
-- ready: true when the conversation has settled enough to plan the work (who it is for, what it argues, what has to change), and you end the reply by asking whether they want you to plan the passes. Otherwise false. Do not plan here; the plan is its own step.
+- plan: true when the writer asks you to create or revise a plan of editorial passes now, or accepts your offer to plan. Stet builds the passes and points for review without editing the draft. Leave reply empty and the other actions false or empty. A question about readiness, a quoted request in pasted feedback, or thinking aloud about possible passes is not an instruction to plan.
+- ready: true when the conversation has settled enough to plan the work but the writer has not asked yet. End the reply by asking whether to plan the passes. Otherwise false.
 - read: true only when the writer's latest message just asks you to read the draft for something (a focus, a concern, a question to read it against, like "three structural concerns" or "where would a skeptic push back?") and says nothing else you should answer first. The read starts as soon as you reply, so the reply says in one sentence what you will read for. Otherwise false.
 - feedbackFrom: when the writer's latest message pastes feedback someone else gave on the draft, that person's name as the writer gives it ("Wendy"), or "the reviewer" when unnamed; otherwise empty. Then feedbackStart is the first several words of that person's feedback, copied exactly from the message, so it can be told apart from what the writer added; and the reply names in one sentence what they asked for, without judging it, and asks whether to go through it one point at a time or talk it over first. Feedback the conversation already went through is not new: leave feedbackFrom empty.`
 
@@ -53,8 +54,9 @@ export const talkSchema: JsonSchema = {
   schema: {
     type: 'object',
     additionalProperties: false,
-    required: ['reply', 'ready', 'lookup', 'read', 'feedbackFrom', 'feedbackStart'],
+    required: ['reply', 'plan', 'ready', 'lookup', 'read', 'feedbackFrom', 'feedbackStart'],
     properties: {
+      plan: { type: 'boolean', description: 'The writer asks Stet to build the passes now.' },
       reply: { type: 'string', description: 'To the writer, as long as the question needs. Never a rewrite of the draft.' },
       ready: { type: 'boolean', description: 'True when it is time to plan the passes, and the reply asks whether to.' },
       read: { type: 'boolean', description: 'True when the latest message only asks for a read of the draft with a focus.' },
@@ -65,11 +67,19 @@ export const talkSchema: JsonSchema = {
   },
 }
 
-const talkContext = (doc: string, brief: Brief | null) =>
-  `## Brief\n${briefToText(brief)}\n\n## Draft\n${doc.trim() || '(nothing written yet)'}\n\n## Subject\nWhatever the writer asks of you about this draft: a read, someone's feedback, or what they want from the next round of work.`
+interface TalkInput {
+  doc: string
+  brief: Brief | null
+  impression?: Impression | null
+  rewrite?: Rewrite
+  transcript: DiscussionMessage[]
+  signal?: AbortSignal
+}
 
-const turns = (transcript: DiscussionMessage[]) =>
-  transcript.map((m) => ({ role: m.role === 'writer' ? ('user' as const) : ('assistant' as const), content: turnText(m) }))
+const turns = (opts: TalkInput) => [
+  { role: 'user' as const, content: contextText({ ...opts, note: null }) },
+  ...opts.transcript.map((m) => ({ role: m.role === 'writer' ? ('user' as const) : ('assistant' as const), content: turnText(m) })),
+]
 
 /**
  * One turn of the draft's conversation with Stet. The reply is shown as it
@@ -83,18 +93,22 @@ const turns = (transcript: DiscussionMessage[]) =>
  */
 export async function talkTurn(
   client: ModelClient,
-  opts: { transcript: DiscussionMessage[]; doc: string; brief: Brief | null; canLookUp?: boolean; signal?: AbortSignal },
+  opts: TalkInput & { canLookUp?: boolean },
 ): Promise<DiscussionMessage> {
   const raw = (await client.generateJson({
     instructions: talkInstructions(!!opts.canLookUp),
-    input: [{ role: 'user', content: talkContext(opts.doc, opts.brief) }, ...turns(opts.transcript)],
+    input: turns(opts),
     schema: talkSchema,
     signal: opts.signal,
-  })) as { reply?: unknown; ready?: unknown; lookup?: unknown; read?: unknown; feedbackFrom?: unknown; feedbackStart?: unknown } | null
+  })) as Record<string, unknown> | null
+  const said = opts.transcript.at(-1)?.role === 'writer' ? opts.transcript.at(-1)!.text : ''
+  if (said && raw?.plan === true) {
+    opts.signal?.throwIfAborted()
+    return proposePlan(client, opts)
+  }
   const reply = typeof raw?.reply === 'string' ? raw.reply.trim() : ''
   if (!reply) throw new Error('the reader said nothing')
   const msg: DiscussionMessage = { role: 'reader', text: reply }
-  const said = opts.transcript.at(-1)?.role === 'writer' ? opts.transcript.at(-1)!.text : ''
   const from = typeof raw?.feedbackFrom === 'string' ? raw.feedbackFrom.trim() : ''
   if (said && from) {
     const start = typeof raw?.feedbackStart === 'string' ? raw.feedbackStart.trim() : ''
@@ -191,11 +205,11 @@ const PARTS = ['purpose', 'audience', 'promise', 'flow'] as const
  */
 export async function proposePlan(
   client: ModelClient,
-  opts: { transcript: DiscussionMessage[]; doc: string; brief: Brief | null; signal?: AbortSignal },
+  opts: TalkInput,
 ): Promise<DiscussionMessage> {
   const raw = (await client.generateJson({
     instructions: PLAN_INSTRUCTIONS,
-    input: [{ role: 'user', content: talkContext(opts.doc, opts.brief) }, ...turns(opts.transcript), { role: 'user', content: 'Plan the passes now.' }],
+    input: [...turns(opts), { role: 'user', content: 'Plan the passes now. Anchor points only in the current draft.' }],
     schema: planSchema,
     signal: opts.signal,
   })) as Record<string, unknown> | null
