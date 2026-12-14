@@ -79,27 +79,21 @@ const NoteQuote = ({ note, ctx }: { note: Note; ctx: NoteContext }) =>
     </p>
   )
 
-/** The thread under a note: folded to the reader's latest word, or open with the reply box. */
+/** An empty thread waits for Reply; an existing conversation is always visible. */
 function NoteReplies({ note, ctx, aside }: { note: Note; ctx: NoteContext; aside?: ReactNode }) {
   const [open, setOpen] = useState(false)
   const messages = ctx.discussions[note.id] ?? []
-  const last = messages[messages.length - 1]
   return (
     <>
-      {!open && last?.role === 'reader' && (
-        <p className="mt-1 mb-2 border-l-2 border-line pl-2 text-[12px] leading-[1.4] break-words text-muted">{last.text}</p>
-      )}
       <div className="-ml-1.5 flex items-center gap-3 text-[13px] font-bold">
-        <button
-          className="quiet-action text-accent-deep"
-          onClick={() => setOpen((o) => !o)}
-          aria-expanded={open}
-        >
-          {open ? 'Hide replies' : messages.length ? `Replies (${messages.length})` : 'Reply'}
-        </button>
+        {!messages.length && (
+          <button className="quiet-action text-accent-deep" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+            {open ? 'Cancel' : 'Reply'}
+          </button>
+        )}
         {aside}
       </div>
-      {open && (
+      {(open || messages.length > 0) && (
         <div className="pb-1">
           <Thread
             messages={messages}

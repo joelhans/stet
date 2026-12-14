@@ -74,7 +74,7 @@ export function DraftPane(p: DraftPaneProps) {
     const v = view.current
     if (!v) return
     const at = p.was ? findQuote(v.state.doc.toString(), p.was) : null
-    v.dispatch({ effects: [setHere.of(at && { ...at, label: 'was' }), ...(at ? [EditorView.scrollIntoView(at.from, { y: 'center' })] : [])] })
+    v.dispatch({ effects: [setHere.of(at && { spots: [{ quote: p.was!, anchor: at }], at: 0, label: 'was' }), ...(at ? [EditorView.scrollIntoView(at.from, { y: 'center' })] : [])] })
   }, [p.was])
 
   return (

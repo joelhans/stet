@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { BriefField, Point } from '@stet/core'
 import { latestPlan, type DiscussionMessage, type Plan } from '@stet/ai'
 import { ArrowDown, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Columns2, Ellipsis, MessageCircle, FileText, Plus, RotateCcw, SkipForward, User, X } from 'lucide-react'
@@ -81,7 +81,7 @@ export interface ShapeCardProps {
   /** Ask Stet to read the passage in hand now. */
   onCheck: (id: string) => void
   /** Go to the passage Stet offered: one of the point's, or a new one where the same thing recurs. */
-  onJump: (id: string, quote: string) => void
+  onJump: (id: string, target: string | number) => void
   onSelectPass: (pass: ShapePass) => void
   /** Start a pass for what the writer asks now (empty for the editorial read) and read for it. */
   onNewPass: (focus: string) => void
@@ -203,8 +203,7 @@ export function ShapeCard(p: ShapeCardProps) {
   }
   /** An earlier draft's pass on show, read only. */
   const [looking, setLooking] = useState<{ draft: Draft; pass: ShapePass } | null>(null)
-  /** The whole conversation about the point is showing, not only Stet's latest message. */
-  const [allTalk, setAllTalk] = useState(false)
+  const messages = useRef<HTMLOListElement>(null)
   const [reply, setReply] = useState('')
   const head = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
@@ -244,7 +243,6 @@ export function ShapeCard(p: ShapeCardProps) {
   const made = plan ? p.passes.filter((x) => x.plan === plan.id) : []
   const planCount = plan ? plan.passes.reduce((n, x) => n + x.points.length, 0) : 0
   useEffect(() => {
-    setAllTalk(false)
     setReply('')
   }, [pointId])
   const left = points.filter((x) => x.status === 'open').length
@@ -1067,13 +1065,13 @@ export function ShapeCard(p: ShapeCardProps) {
   const busy = !!pointId && (p.ctx.busyKey === pointId || p.opening.includes(pointId))
   const researching = !!pointId && p.ctx.researchKey === pointId
   const waiting = busy || researching || p.checking
-  /** Stet's latest message and whatever came after it; the rest folds behind "Show N earlier messages". */
-  const lastReader = talk.map((m) => m.role).lastIndexOf('reader')
-  /** The latest exchange: Stet's last message, and the edit it answers. */
-  const exchange = lastReader > 0 && talk[lastReader - 1]!.edit ? lastReader - 1 : lastReader
-  const shown = allTalk || exchange <= 0 ? talk : talk.slice(exchange)
+  useLayoutEffect(() => {
+    const list = messages.current
+    if (list) list.scrollTop = list.scrollHeight
+  }, [faceKey, talk.length, waiting, planningFace, plan?.id])
   /** What Stet just suggested, while nobody has said anything since. */
-  const latestSaid = !waiting && lastReader >= 0 && lastReader === talk.length - 1 ? talk[lastReader]! : null
+  const last = talk.at(-1)
+  const latestSaid = !waiting && last?.role === 'reader' ? last : null
   /** An offered passage the writer has already jumped to is no longer a suggestion. */
   const inHand = onPoint ? point.spots[point.at ?? 0]?.quote : undefined
   const jumped = !!latestSaid?.offer && !!inHand && (inHand.includes(latestSaid.offer) || latestSaid.offer.includes(inHand))
@@ -1105,7 +1103,7 @@ export function ShapeCard(p: ShapeCardProps) {
         </button>
       )
     }
-    const where = pt.spots.length > 0 && !p.hereInSight && (
+    const where = pt.spots.length === 1 && !p.hereInSight && (
       <button className={link} onClick={p.onShowWhere}>
         Show me where
       </button>
@@ -1139,17 +1137,31 @@ export function ShapeCard(p: ShapeCardProps) {
         {point.brief && <BriefTag field={point.brief} />}
         {point.text}
       </p>
-      {(talk.length > 0 || waiting) && (
-        <ol className="mt-2.5 grid gap-1.5" aria-live="polite">
-          {talk.length > shown.length || (allTalk && exchange > 0) ? (
-            <li>
-              <button className={`${quiet} px-1 py-0 text-[11px]`} onClick={() => setAllTalk((a) => !a)}>
-                {allTalk ? 'Show only the latest' : `Show ${talk.length - shown.length} earlier ${talk.length - shown.length === 1 ? 'message' : 'messages'}`}
+      {point.spots.length > 1 && (
+        <div role="group" aria-label="Passages in this point" className="mt-3 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5">
+          {point.spots.map(({ quote, anchor }, i) => {
+            const active = !!anchor && i === (point.at ?? 0)
+            return (
+              <button
+                key={i}
+                className={`flex min-w-0 items-center gap-2 rounded-lg border-0 px-2 py-1.5 text-left text-[13px] hover:border-0 hover:bg-wash ${active ? 'bg-wash text-accent-deep' : 'bg-transparent text-muted'}`}
+                disabled={!anchor}
+                aria-current={active || undefined}
+                title={quote}
+                onClick={() => p.onJump(point.id, i)}
+              >
+                <span className={`grid size-5 shrink-0 place-items-center rounded-full text-xs font-bold ${active ? 'bg-accent text-white' : 'bg-bubble'}`}>{i + 1}</span>
+                <span className="truncate">{quote}</span>
+                {!anchor && <span className="ml-auto shrink-0 text-xs">Not found</span>}
               </button>
-            </li>
-          ) : null}
-          {shown.map((m, i) => (
-            <ThreadMessage key={talk.length - shown.length + i} m={m} onJump={(q) => p.onJump(point.id, q)} />
+            )
+          })}
+        </div>
+      )}
+      {(talk.length > 0 || waiting) && (
+        <ol ref={messages} className="stet-scroll mt-2.5 -mr-2 grid max-h-[40vh] gap-1.5 pr-2" aria-live="polite">
+          {talk.map((m, i) => (
+            <ThreadMessage key={i} m={m} reader={point.reader} onJump={(q) => p.onJump(point.id, q)} />
           ))}
           {waiting && <PendingMessage researching={researching} label={p.checking ? 'Reading your change…' : undefined} onStop={p.ctx.onStopLookup} />}
         </ol>
@@ -1253,21 +1265,16 @@ export function ShapeCard(p: ShapeCardProps) {
     </>
   )
 
-  /** The plan's reply: Stet's words introducing it, or saying what moved, and the writer's request before it. */
+  /** Keep the conversation in order around the plan, which is drawn in full below its introduction. */
   const planAt = plan ? talkMsgs.map((m) => m.plan?.id).lastIndexOf(plan.id) : -1
-  const asked = planAt > 0 && talkMsgs[planAt - 1]!.role === 'writer' ? talkMsgs[planAt - 1]! : null
   const afterPlan = talkMsgs.slice(planAt + 1)
   const planFace = plan && (
     <div className="mt-3 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
-      {fold(false, p.onTalk, (
-        <>
-          <MessageCircle size={13} className="text-muted" aria-hidden="true" /> Talking with Stet
-          <span className="text-muted">· {talkMsgs.length} {talkMsgs.length === 1 ? 'message' : 'messages'}</span>
-        </>
-      ))}
-      <ol className="m-0 grid gap-1.5">
-        {asked && <ThreadMessage m={asked} />}
-        <ThreadMessage m={{ ...talkMsgs[planAt]!, plan: undefined }} />
+      <button className={`${link} justify-self-start`} onClick={p.onTalk}>Back to conversation</button>
+      <ol ref={messages} className="stet-scroll m-0 -mr-2 grid max-h-[30vh] gap-1.5 pr-2">
+        {talkMsgs.slice(0, planAt + 1).map((m, i) => (
+          <ThreadMessage key={i} m={i === planAt ? { ...m, plan: undefined } : m} />
+        ))}
       </ol>
       {plan.rewrite && !made.length && (
         <div className="grid gap-1 rounded-lg bg-wash px-3 py-2.5">

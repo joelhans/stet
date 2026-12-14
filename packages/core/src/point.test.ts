@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { anchorSpots, notesIntoPoints, pointsFromLetter, withLetter } from './point.js'
+import { anchorSpots, locatePoint, notesIntoPoints, pointsFromLetter, withLetter } from './point.js'
 import type { Note } from './note.js'
 
 const note = (over: Partial<Note>): Note => ({
@@ -79,6 +79,24 @@ describe('withLetter', () => {
       ['Keep this move.', 'done'],
       ['From a note.', 'open'],
     ])
+  })
+})
+
+describe('locatePoint', () => {
+  const [point] = pointsFromLetter([{ text: 'Connect the two.', quotes: ['Without that, the cost of abuse goes to everyone else.', 'The public pays.'] }])
+
+  it('keeps the first passage in hand after its opening changes, without marking the intervening prose', () => {
+    const doc = 'But now the cost of _abuse_ goes to everyone else.\n\nUnrelated.\n\nThe public pays.'
+    const found = locatePoint(doc, point!)
+    expect(found.at).toBe(0)
+    expect(found.spots.map((s) => s.quote)).toEqual(['goes to everyone else.', 'The public pays.'])
+    expect(locatePoint(doc, { ...point!, at: 1 }).at).toBe(1)
+  })
+
+  it('skips ambiguous remnants and makes the actual fallback the passage in hand', () => {
+    const found = locatePoint('It goes to everyone else. It goes to everyone else. The public pays.', point!)
+    expect(found.spots[0]!.anchor).toBeNull()
+    expect(found.at).toBe(1)
   })
 })
 

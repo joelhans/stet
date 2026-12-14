@@ -1,12 +1,16 @@
 import { EditorView, layer, type LayerMarker } from '@codemirror/view'
 import { StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state'
-import type { Range } from '@stet/core'
+import { findQuote, type Range, type Spot } from '@stet/core'
 
 /** Replace the stretches the model is reading right now. Offsets are relative to the doc at dispatch time. */
 export const setReading = StateEffect.define<Range[]>()
 
-/** Mark the passage the Shape point on screen is about (null for none). Offsets are relative to the doc at dispatch time. */
-export const setHere = StateEffect.define<(Range & { label?: string }) | null>()
+interface Passages {
+  spots: Spot[]
+  at: number
+  label?: string
+}
+export const setHere = StateEffect.define<Passages | null>()
 
 /** A stretch at the model, with the word beside its brace. */
 interface Stretch extends Range {
@@ -45,16 +49,28 @@ const readingField = StateField.define<Stretch[]>({
   },
 })
 
-/** The current point's passage, mapped through edits; gone when it is deleted. */
-const hereField = StateField.define<(Range & { label?: string }) | null>({
+/** Keep the numbering stable even when a passage disappears. */
+const hereField = StateField.define<Passages | null>({
   create: () => null,
   update(here, tr) {
     let next = here
     if (next && tr.docChanged) {
-      // Typing at either edge of the passage is typing in it: the mark grows to take it in.
-      const from = tr.changes.mapPos(next.from, -1)
-      const to = tr.changes.mapPos(next.to, 1)
-      next = to > from ? { ...next, from, to } : null
+      let at = next.at
+      const spots = next.spots.map((s, i) => {
+        const old = s.anchor
+        if (!old) return { ...s, anchor: findQuote(tr.newDoc.toString(), s.quote) }
+        let replaced = false
+        tr.changes.iterChangedRanges((a, b, c, d) => {
+          if (a <= old.from && b >= old.to && (a < old.from || b > old.to || tr.newDoc.sliceString(c, d).includes('\n'))) replaced = true
+        })
+        if (replaced) return { ...s, anchor: findQuote(tr.newDoc.toString(), s.quote, old.from) }
+        const from = tr.changes.mapPos(old.from, -1)
+        const to = tr.changes.mapPos(old.to, 1)
+        if (to <= from) return { ...s, anchor: null }
+        if (tr.changes.touchesRange(old.from, old.to) && tr.isUserEvent('input')) at = i
+        return { quote: tr.newDoc.sliceString(from, to), anchor: { from, to } }
+      })
+      next = { ...next, spots, at }
     }
     for (const effect of tr.effects) if (effect.is(setHere)) next = effect.value
     return next
@@ -135,7 +151,12 @@ function braces(view: EditorView): BraceMarker[] {
   const here = view.state.field(hereField)
   const reading = view.state.field(readingField)
   // The reading braces sit in the left margin; the point's mark sits in the right one, facing the Shape card.
-  const ranges: (Stretch & { here?: boolean })[] = here ? [...reading, { ...here, label: here.label ?? 'here', here: true }] : reading
+  const ranges: (Stretch & { here?: boolean })[] = [...reading]
+  here?.spots.forEach(({ anchor }, i) => {
+    if (!anchor) return
+    const label = here.label ?? (here.spots.length === 1 ? 'here' : `${i + 1}${i === here.at ? ' · here' : ''}`)
+    ranges.push({ ...anchor, label, here: true })
+  })
   if (!ranges.length) return []
   const doc = view.state.doc
   // The layer sits at the top-left of the scrolled content; put document and content positions in that space.
@@ -153,7 +174,13 @@ function braces(view: EditorView): BraceMarker[] {
     const first = view.lineBlockAt(r.from)
     const last = view.lineBlockAt(end - 1)
     const top = (view.documentTop - baseTop) / view.scaleY + first.top
-    out.push(new BraceMarker(Math.round(r.here ? right : left), Math.round(top), Math.round(last.bottom - first.top), r.label, r.here))
+    // Two quotes in one paragraph share a brace rather than overprinting its label.
+    const same = r.here ? out.findIndex((m) => m.here && m.top === Math.round(top)) : -1
+    const marker = new BraceMarker(Math.round(r.here ? right : left), Math.round(top), Math.round(last.bottom - first.top), r.label, r.here)
+    if (same >= 0) {
+      const prev = out[same]!
+      out[same] = new BraceMarker(marker.left, marker.top, Math.max(marker.height, prev.height), `${prev.label}, ${r.label}`, true)
+    } else out.push(marker)
   }
   return out
 }
@@ -212,4 +239,8 @@ export function readingExtension(): Extension {
 }
 
 /** The passage the point on screen is about, where it sits now; null when none is marked. */
-export const hereOf = (state: EditorState): Range | null => state.field(hereField, false) ?? null
+export const passagesOf = (state: EditorState) => state.field(hereField, false) ?? null
+export function hereOf(state: EditorState): Range | null {
+  const here = passagesOf(state)
+  return here?.spots[here.at]?.anchor ?? null
+}

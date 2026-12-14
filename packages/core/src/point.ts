@@ -50,6 +50,39 @@ export const pointsFromLetter = (points: LetterPoint[]): Point[] =>
 export const anchorSpots = (doc: string, points: Point[]): Point[] =>
   points.map((p) => ({ ...p, spots: p.spots.map((s) => ({ ...s, anchor: findQuote(doc, s.quote, s.anchor?.from ?? 0) })) }))
 
+/** A saved passage may have changed while another point was in hand. Only
+ * recover a surviving edge when it singles out one place in the draft. */
+function survivingEdge(doc: string, quote: string): Range | null {
+  const words = quote.trim().split(/\s+/)
+  for (let n = Math.min(10, words.length - 1); n >= 4; n--) {
+    const edges = [words.slice(0, n), words.slice(-n)]
+    const matches: Range[] = []
+    for (const edge of edges) {
+      const text = edge.join(' ')
+      const at = findQuote(doc, text)
+      if (!at) continue
+      if (findQuote(doc, text, doc.length)?.from !== at.from) return null
+      matches.push(at)
+    }
+    if (matches.length === 1) return matches[0]!
+    if (matches.length === 2) {
+      const from = matches[0]!.from, to = matches[1]!.to
+      return from < to && !doc.slice(from, to).includes('\n') ? { from, to } : null
+    }
+  }
+  return null
+}
+
+export function locatePoint(doc: string, point: Point): Point {
+  const spots = point.spots.map((s) => {
+    const anchor = findQuote(doc, s.quote, s.anchor?.from) ?? survivingEdge(doc, s.quote)
+    return { quote: anchor ? doc.slice(anchor.from, anchor.to) : s.quote, anchor }
+  })
+  const at = point.at ?? 0
+  const first = spots.findIndex((s) => s.anchor)
+  return { ...point, spots, at: spots[at]?.anchor || first < 0 ? at : first }
+}
+
 /** A Shape note as a point: its id (and so its thread), its words, whether it was closed, and its quote as the one spot. */
 export function pointFromNote(note: Note): Point {
   return {

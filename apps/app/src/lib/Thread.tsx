@@ -149,7 +149,7 @@ function ResearchFooter({ research }: { research: NonNullable<DiscussionMessage[
 }
 
 /** One message in a thread: the reader's on gray, signed with the dots; the writer's on the accent. */
-export function ThreadMessage({ m, onJump }: { m: DiscussionMessage; onJump?: (quote: string) => void }) {
+export function ThreadMessage({ m, reader, onJump }: { m: DiscussionMessage; reader?: string; onJump?: (quote: string) => void }) {
   if (m.edit) {
     const short = m.text.length > 140 ? m.text.slice(0, 137) + '…' : m.text
     return (
@@ -170,7 +170,7 @@ export function ThreadMessage({ m, onJump }: { m: DiscussionMessage; onJump?: (q
   }
   return (
     <li className={`max-w-[92%] min-w-0 rounded-lg px-2.5 py-1.5 leading-[1.45] whitespace-pre-wrap [overflow-wrap:anywhere] ${bubble[m.role]}`}>
-      {m.role === 'reader' && <Signature />}
+      {m.role === 'reader' && (reader && !m.research ? <span className="mb-1 block text-xs font-extrabold text-accent-deep">{reader}</span> : <Signature />)}
       {m.about && <About about={m.about} />}
       {m.lookup && (
         <span className="mb-0.5 flex items-center gap-1 text-[11px] leading-[1.35] text-accent-deep">

@@ -1,6 +1,6 @@
 import { Activity, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EditorView } from '@codemirror/view'
-import type { StateEffect } from '@codemirror/state'
+import { EditorSelection, type StateEffect } from '@codemirror/state'
 import { openSearchPanel } from '@codemirror/search'
 import { AlertCircle, CircleArrowUp, Columns2, Settings as SettingsIcon } from 'lucide-react'
 import {
@@ -19,6 +19,7 @@ import {
   type Note,
   type Point,
   anchorSpots,
+  locatePoint,
   pointsFromLetter,
   findQuote,
   withLetter,
@@ -93,7 +94,7 @@ import {
   shownNotes,
   type NotesState,
 } from './editor/notes.js'
-import { hereOf, setHere, setReading as setReadingRanges } from './editor/reading.js'
+import { hereOf, passagesOf, setHere, setReading as setReadingRanges } from './editor/reading.js'
 import { replaceDoc } from './editor/reload.js'
 import { hasConflictMarks, merge3 } from './lib/merge.js'
 import { platform, type AppUpdate, type MenuActions } from './platform/index.js'
@@ -763,23 +764,9 @@ export function App() {
 
   /** A planned pass already has its points. Its first score comes from opening one. */
   function goToPass(pass: ShapePass) {
-    if (workingPoint && pass.id !== activePass) keepHere(workingPoint.id)
     selectPass(pass.id)
     const next = pass.plan && currentPoint(pass)
     if (next && next.status === 'open') openPoint(next.id)
-  }
-
-  /** Where a point's passage is in the draft now: the spot in hand, or the next one whose words are still there. */
-  function spotOf(point: Point | undefined): { from: number; to: number } | null {
-    const v = view.current
-    if (!v || !point) return null
-    const doc = v.state.doc.toString()
-    const from = point.at ?? 0
-    for (const s of [...point.spots.slice(from), ...point.spots.slice(0, from)]) {
-      const at = findQuote(doc, s.quote, s.anchor?.from ?? 0)
-      if (at) return at
-    }
-    return null
   }
 
   /** Change one point of the pass on screen, at once in `latest` too, so a model call that follows reads it. */
@@ -796,10 +783,6 @@ export function App() {
     const v = view.current
     const at = v && hereOf(v.state)
     return v && at ? v.state.sliceDoc(at.from, at.to) : null
-  }
-  function keepHere(id: string) {
-    const text = hereText()
-    if (text?.trim()) updatePoint(id, (x) => (x.spots.length ? { ...x, spots: x.spots.map((s, i) => (i === (x.at ?? 0) ? { ...s, quote: text } : s)) } : x))
   }
   /** What the marked passage said when Stet last read it; a pause reads it again only once it says something else. */
   const checkedText = useRef<string | null>(null)
@@ -823,12 +806,11 @@ export function App() {
   /** Turn the card to a point of the pass on screen and bring its passage into view. Stet opens a point nothing has been said about yet. */
   function openPoint(id: string) {
     const pass = latest.current.activePass
-    if (pass === activePass && workingPoint && workingPoint.id !== id) keepHere(workingPoint.id)
     const all = latest.current.passes.map((p) => (p.id === pass ? { ...p, current: id } : p))
     setPasses(all)
     latest.current.passes = all
     setCardFace('point')
-    markHere(id, true)
+    markHere(id, 'all')
     const was = pointById(id)?.was?.[0] ?? null
     setPaneWas(was)
     if (was && !latest.current.drafting.pane.open) setDrafting((d) => ({ ...d, pane: { ...d.pane, open: true } }))
@@ -861,7 +843,7 @@ export function App() {
     setDiscussErrors((e) => ({ ...e, [id]: '' }))
     try {
       const reply = await pointTurn(c, {
-        point: subjectOf(point, pass.source),
+        point: subjectOf(locatePoint(view.current?.state.doc.toString() ?? '', point), pass.source),
         why: 'open',
         transcript: [],
         doc: proseOf(view.current?.state.doc.toString() ?? ''),
@@ -894,10 +876,25 @@ export function App() {
     }
   }, [passes, activePass, discussions, client, depth])
 
-  /** Mark the point's passage with the brace, and scroll to it when asked. */
-  function markHere(id: string, scroll: boolean) {
-    const at = spotOf(pointById(id))
-    view.current?.dispatch({ effects: [setHere.of(at), ...(at && scroll ? [EditorView.scrollIntoView(at.from, { y: 'center' })] : [])] })
+  /** The editor and the reader must agree on which numbered passage is in hand. */
+  function markHere(id: string, scroll?: 'all' | 'active') {
+    const v = view.current
+    const point = pointById(id)
+    if (!v || !point) return
+    const located = locatePoint(v.state.doc.toString(), point)
+    const { spots, at = 0 } = located
+    updatePoint(id, () => located)
+    const anchor = spots[at]?.anchor
+    const effects: StateEffect<unknown>[] = [setHere.of({ spots, at })]
+    if (anchor && scroll) {
+      const anchors = spots.flatMap((s) => s.anchor ?? [])
+      const start = Math.min(...anchors.map((a) => a.from))
+      const end = Math.max(...anchors.map((a) => a.to))
+      const fits = v.lineBlockAt(end).bottom - v.lineBlockAt(start).top < v.scrollDOM.clientHeight - 80
+      const target = scroll === 'all' && fits ? EditorSelection.range(end, start) : anchor.from
+      effects.push(EditorView.scrollIntoView(target, { y: 'center' }))
+    }
+    v.dispatch({ effects })
     markChecked()
   }
 
@@ -956,20 +953,22 @@ export function App() {
   }
 
   /** Go to the passage Stet offered: a spot of the point's, or a new one where the same thing recurs. */
-  function jumpToSpot(id: string, quote: string) {
+  function jumpToSpot(id: string, target: string | number) {
     const v = view.current
     const point = pointById(id)
     if (!v || !point) return
-    keepHere(id)
+    if (typeof target === 'number') {
+      if (target === point.at) return showWhere()
+      updatePoint(id, (x) => ({ ...x, at: target }))
+      markHere(id, 'active')
+      return
+    }
     const doc = v.state.doc.toString()
-    const at = findQuote(doc, quote)
+    const at = findQuote(doc, target)
     if (!at) return
-    const known = point.spots.findIndex((s) => {
-      const there = findQuote(doc, s.quote, s.anchor?.from ?? 0)
-      return there !== null && there.from < at.to && at.from < there.to
-    })
-    updatePoint(id, (x) => (known >= 0 ? { ...x, at: known } : { ...x, spots: [...x.spots, { quote, anchor: at }], at: x.spots.length }))
-    markHere(id, true)
+    const known = point.spots.findIndex(({ anchor }) => anchor && anchor.from < at.to && at.from < anchor.to)
+    updatePoint(id, (x) => (known >= 0 ? { ...x, at: known } : { ...x, spots: [...x.spots, { quote: target, anchor: at }], at: x.spots.length }))
+    markHere(id, 'active')
   }
 
   /** Scroll the marked passage back into view. */
@@ -998,8 +997,6 @@ export function App() {
     const point = pointById(id)
     if (!c || !point) return
     if (why === 'reply' || why === 'check') rec.writer(why === 'reply' ? 'reply' : 'check', { thread: `point:${id}`, ...(text ? { text } : {}) })
-    if (why !== 'open' && why !== 'reply') keepHere(id)
-    const fresh = pointById(id)!
     const source = latest.current.passes.find((p) => p.id === latest.current.activePass)?.source
     // The writer spoke before Stet's opening came back: their turn goes first, and the opening is dropped.
     opening.current.get(id)?.abort()
@@ -1020,7 +1017,7 @@ export function App() {
     markChecked()
     try {
       const reply = await pointTurn(c, {
-        point: subjectOf(fresh, source),
+        point: subjectOf(point, source),
         why,
         transcript: sent,
         doc: proseOf(view.current?.state.doc.toString() ?? ''),
@@ -1033,10 +1030,10 @@ export function App() {
       const thread = [...(latest.current.discussions[id] ?? sent), reply]
       setDiscussions((d) => ({ ...d, [id]: thread }))
       latest.current.discussions = { ...latest.current.discussions, [id]: thread }
-      if (reply.suggestLookup) void lookUp(id, null, reply.suggestLookup, fresh.text)
+      if (reply.suggestLookup) void lookUp(id, null, reply.suggestLookup, point.text)
       if (reply.resolved && why !== 'overrule') {
         // The writer's answer to a question about the brief, settled, is that part of the brief, word for word. A check or Mark done saves nothing.
-        if (fresh.brief && why === 'reply' && text?.trim()) void onBriefChange(answerBrief(latest.current.brief, fresh.brief, text))
+        if (point.brief && why === 'reply' && text?.trim()) void onBriefChange(answerBrief(latest.current.brief, point.brief, text))
         rec.stet('point.done', { pass: latest.current.activePass, point: id })
         updatePoint(id, (x) => ({ ...x, status: 'done' }))
         void rescorePass(latest.current.activePass)
@@ -1623,8 +1620,8 @@ export function App() {
   const workingPoint = editingPass && cardFace === 'point' ? (shownPass.points.find((x) => x.id === shownPass.current) ?? undefined) : undefined
   // The draft marks the point's passage with the reading brace, labeled "here"; it follows edits on its own from then on.
   useEffect(() => {
-    view.current?.dispatch({ effects: setHere.of(spotOf(workingPoint)) })
-    markChecked()
+    if (workingPoint) markHere(workingPoint.id)
+    else view.current?.dispatch({ effects: setHere.of(null) })
     // Only when the point in hand changes, not on every edit: the mark is mapped through edits.
   }, [workingPoint?.id, editorKey])
   // A planned pass is scored once the writer opens one of its points.
@@ -1647,7 +1644,7 @@ export function App() {
     // The pill covers the foot of the box.
     return bottom > box.top + 10 && top < box.bottom - 12
     // layoutTick is the signal that lines moved; it is not read directly.
-  }, [layoutTick, workingPoint?.id])
+  }, [layoutTick, workingPoint?.id, workingPoint?.at])
   /** What a note card needs from here, the same in the list and in a bubble. */
   const noteCtx: NoteContext = {
     editedIds,
@@ -2403,6 +2400,8 @@ export function App() {
               onAsk={client && editingPass ? (quote) => askAboutPassage(drafting.draft, quote) : null}
               onDocChange={() => {
                 setDirty(true)
+                const marks = view.current && passagesOf(view.current.state)
+                if (workingPoint && marks?.spots.length) updatePoint(workingPoint.id, (x) => ({ ...x, spots: marks.spots, at: marks.at }))
                 if (latest.current.prFile) syncUncommitted()
                 if (editingStep) loop.current?.touch()
                 touchPoint()
