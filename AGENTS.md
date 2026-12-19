@@ -738,7 +738,12 @@ A writing tool where AI critiques and questions but never writes.
   it is open the app writes 700 ms after a change (`syncSoon`) and takes in
   other machines' changes in place (`adoptRemote`: `replaceDoc` for the
   text, then the session through `loadSession`, the notes re-anchored),
-  writing nothing back until they are in (`adopting`). A recording's lines
+  writing nothing back until they are in (`adopting`). A synced PR file
+  saves itself: the working copy on disk follows each sync write, each
+  change that comes in, and the file's opening and closing
+  (`writeWorkingCopy`), so it never reads unsaved and leaving it never
+  asks; only Commit is manual. A file that does not sync keeps Save, since
+  the disk is its only copy. A recording's lines
   also go to the file's log, and Export Session… joins every machine's
   sittings (`mergeRecordings`). Each synced file is listed in one more
   sealed document, the index (`stet:files`, `indexFile`, `listSynced`), so

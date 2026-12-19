@@ -327,13 +327,31 @@ export function App() {
     return { session: { notes, discussions, depth, passes, activePass, read, ...drafting }, brief, pr: prFile, record: recording }
   }
 
-  /** Send what changed here a moment after it settles, text and all. */
+  /**
+   * A synced PR file saves itself: sync holds every edit, so the working copy
+   * on disk only follows it, and there is nothing for Save to decide. A file
+   * that does not sync keeps Save, since the disk is its only copy.
+   */
+  function writeWorkingCopy(text: string): Promise<void> {
+    const files = platform.files
+    if (!files || text === diskText.current) return Promise.resolve()
+    // Remembered first, so the folder watcher takes this write for Stet's own.
+    diskText.current = text
+    setOnDisk(null)
+    return files.write(latest.current.file, text).catch((e) => console.error('autosave', e))
+  }
+
+  /** Send what changed here a moment after it settles, text and all, and keep the working copy up with it. */
   function syncSoon() {
     if (!sync.current) return
     if (syncTimer.current) clearTimeout(syncTimer.current)
     syncTimer.current = setTimeout(() => {
       syncTimer.current = null
-      if (sync.current && sessionLoaded.current && !adopting.current) sync.current.write(syncedNow(), view.current?.state.doc.toString() ?? null)
+      const text = view.current?.state.doc.toString() ?? null
+      if (!sync.current || !sessionLoaded.current || adopting.current) return
+      sync.current.write(syncedNow(), text)
+      if (text !== null) void writeWorkingCopy(text)
+      setDirty(false)
     }, 700)
   }
 
@@ -346,9 +364,12 @@ export function App() {
     pendingRemote.current = null
     if (syncTimer.current) clearTimeout(syncTimer.current)
     syncTimer.current = null
-    if (sessionLoaded.current && !adopting.current) s.write(syncedNow(), view.current?.state.doc.toString() ?? null)
+    const text = view.current?.state.doc.toString() ?? null
+    const kept = sessionLoaded.current && !adopting.current
+    if (kept) s.write(syncedNow(), text)
     setSyncStatus(null)
-    return s.close().catch((e) => console.error('sync close', e))
+    setDirty(false)
+    return Promise.all([kept && text !== null ? writeWorkingCopy(text) : null, s.close().catch((e) => console.error('sync close', e))]).then(() => {})
   }
 
   /**
@@ -404,10 +425,9 @@ export function App() {
     if (syncTimer.current) clearTimeout(syncTimer.current)
     syncTimer.current = null
     try {
-      if (text !== null && text !== v.state.doc.toString()) {
-        replaceDoc(v, text)
-        setDirty(text !== diskText.current)
-      }
+      if (text !== null && text !== v.state.doc.toString()) replaceDoc(v, text)
+      if (text !== null) await writeWorkingCopy(text)
+      setDirty(false)
       if (state.pr && JSON.stringify(state.pr) !== JSON.stringify(latest.current.prFile)) {
         await savePrFile(key, state.pr)
         setPrFile(state.pr)
@@ -726,7 +746,8 @@ export function App() {
     void savePrFile(latest.current.file, next)
     setPrFile(next)
     latest.current.prFile = next
-    if (changed) setDirty(true)
+    // A synced file saves itself once the new record syncs (the effect on prFile).
+    if (changed && !sync.current) setDirty(true)
     setPrNewer(null)
     setPrMerged({ conflicts: merged.conflicts })
     syncUncommitted()
@@ -2062,10 +2083,15 @@ export function App() {
     if (path && !isSample(path)) setRecent(await rememberRecent(path, name))
     const key = fileKey(handle, name)
     // A PR file opens as the other machines left it, uncommitted edits and all, when sync is on.
-    const disk = text
+    let disk = text
     const found = path ? await loadPrFile(path) : null
     const synced = found ? await startSync(key, found, text) : null
-    if (synced !== null) text = synced
+    if (synced !== null) {
+      text = synced
+      // The working copy takes what sync holds, so the file opens saved.
+      if (synced !== disk) await platform.files!.write(path!, synced)
+      disk = synced
+    }
     const pr = found && synced !== null ? ((await loadPrFile(key)) ?? found) : found
     setPrFile(pr)
     latest.current.prFile = pr
@@ -2616,7 +2642,8 @@ export function App() {
               onReady={onReady}
               onAsk={client && editingPass ? (quote) => askAboutPassage(drafting.draft, quote) : null}
               onDocChange={() => {
-                setDirty(true)
+                // A synced PR file is saved as it syncs (writeWorkingCopy).
+                if (!sync.current) setDirty(true)
                 const marks = view.current && passagesOf(view.current.state)
                 if (workingPoint && marks?.spots.length) updatePoint(workingPoint.id, (x) => ({ ...x, spots: marks.spots, at: marks.at }))
                 if (latest.current.prFile) syncUncommitted()
