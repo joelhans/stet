@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { BookOpenText, Cpu, Eye, FileText, Monitor, Moon, Palette, Search, Sun, X, type LucideIcon } from 'lucide-react'
+import { BookOpenText, Cloud, Cpu, Eye, FileText, Monitor, Moon, Palette, Search, Sun, X, type LucideIcon } from 'lucide-react'
+import { decodeSetup, encodeSetup, newSecret, normalizeUrl, toBase64Url, type SyncSetup } from '@stet/sync'
+import { checkServer } from './sync.js'
 import { listMcpServers, parseRepo, PROVIDERS, providerPreset, type ProviderId, type ResearchSources } from '@stet/ai'
 import { DRAFT_FACES, DRAFT_SIZE, draftFontFamily, LINE_WIDTHS, lineWidthCh, PALETTES, type DraftFont, type Settings } from './settings.js'
 import { previewTheme } from './theme.js'
@@ -21,7 +23,7 @@ export interface SettingsPageProps {
   onRecording: (on: boolean) => void
 }
 
-type Category = 'model' | 'guide' | 'research' | 'appearance' | 'witness' | 'file'
+type Category = 'model' | 'guide' | 'research' | 'appearance' | 'witness' | 'sync' | 'file'
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
@@ -106,6 +108,7 @@ export function SettingsPage({ settings, onSave, onClose, fileName, onResetFile,
       summary: `${paletteLabel(draft.palette)} · ${draft.draftFont.face === 'custom' ? draft.draftFont.custom.trim() || 'Default' : DRAFT_FACES.find((f) => f.id === draft.draftFont.face)!.label} · ${draft.draftFont.size}px`,
     },
     { id: 'witness', label: 'Meet your readers', icon: Eye, summary: draft.quartet.map((reader) => reader.name).join(' · ') },
+    { id: 'sync', label: 'Sync', icon: Cloud, summary: draft.sync ? hostOf(draft.sync.url) : 'Off' },
     ...(fileName ? [{ id: 'file' as const, label: 'This file', icon: FileText, summary: fileName }] : []),
   ]
 
@@ -302,6 +305,12 @@ export function SettingsPage({ settings, onSave, onClose, fileName, onResetFile,
                     </select>
                   </label>
                 )}
+              </Section>
+            )}
+
+            {category === 'sync' && (
+              <Section title="Sync">
+                <SyncFields sync={draft.sync} saved={JSON.stringify(draft.sync) === JSON.stringify(settings.sync)} onChange={(sync) => setDraft({ ...draft, sync })} />
               </Section>
             )}
 
@@ -794,4 +803,115 @@ function ResearchFields({
       </Group>
     </>
   )
+}
+
+/**
+ * Stet Sync: turn it on for the first computer with the server's address and
+ * token, join from another with the setup code, or turn it off here.
+ */
+function SyncFields({ sync, saved, onChange }: { sync: SyncSetup | undefined; saved: boolean; onChange: (sync: SyncSetup | undefined) => void }) {
+  const [url, setUrl] = useState('')
+  const [token, setToken] = useState('')
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+
+  async function connect(setup: () => SyncSetup) {
+    setError(null)
+    setBusy(true)
+    try {
+      const s = setup()
+      await checkServer(s)
+      onChange(s)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function copy() {
+    if (!sync) return
+    await navigator.clipboard.writeText(encodeSetup(sync))
+    setCopied(true)
+  }
+
+  return (
+    <>
+      <Muted>
+        Keeps a pull request's file the same on every computer you write on: the brief, every pass, point, note and conversation, and edits you have not committed yet. Everything is encrypted on this computer before it goes to
+        your own Stet Sync server, which stores only what it cannot read. Files outside a pull request stay on this computer.
+      </Muted>
+      {!platform.files ? (
+        <Muted>Sync works in the desktop app.</Muted>
+      ) : sync ? (
+        <>
+          <div className="mb-4 flex items-center gap-2.5 rounded-lg border border-line bg-panel px-3 py-2.5">
+            <Cloud size={15} aria-hidden="true" className="shrink-0 text-muted" />
+            <span className="min-w-0 flex-1 truncate font-semibold">{hostOf(sync.url)}</span>
+            <button className="text-warn" onClick={() => onChange(undefined)}>
+              Turn off on this computer
+            </button>
+          </div>
+          <Group title="Add another computer">
+            <span className="flex items-center gap-2">
+              <button onClick={() => void copy()}>{copied ? 'Copied' : 'Copy setup code'}</button>
+            </span>
+            <Muted className="mb-0">
+              Paste it in Settings ▸ Sync on the other computer. It holds the key to everything you sync, so keep it like a password: lose it and every computer, and what the server holds can't be read.
+            </Muted>
+          </Group>
+        </>
+      ) : (
+        <>
+          <Group title="Join from another computer">
+            <label className="field mb-0">
+              <span>Setup code</span>
+              <input type="password" className="col-span-2" value={code} onChange={(e) => setCode(e.currentTarget.value)} spellCheck={false} placeholder="stet-sync:…" />
+            </label>
+            <span>
+              <button disabled={busy || !code.trim()} onClick={() => void connect(() => decodeSetup(code))}>
+                Turn on
+              </button>
+            </span>
+            <Muted className="mb-0">Copy it from Settings ▸ Sync on a computer that already syncs.</Muted>
+          </Group>
+          <Group title="Or set up your first computer">
+            <label className="field mb-0">
+              <span>Server</span>
+              <input type="url" className="col-span-2" value={url} onChange={(e) => setUrl(e.currentTarget.value)} spellCheck={false} placeholder="https://sync.example.com" />
+            </label>
+            <label className="field mb-0">
+              <span>Token</span>
+              <input type="password" className="col-span-2" value={token} onChange={(e) => setToken(e.currentTarget.value)} spellCheck={false} placeholder="STET_SYNC_TOKEN from the server" />
+            </label>
+            <span>
+              <button disabled={busy || !url.trim() || !token.trim()} onClick={() => void connect(() => ({ url: normalizeUrl(url), token: token.trim(), secret: toBase64Url(newSecret()) }))}>
+                Turn on
+              </button>
+            </span>
+            <Muted className="mb-0">
+              Run the server yourself from <code>apps/sync</code> in Stet's repository (it has a Dockerfile), with <code>STET_SYNC_TOKEN</code> set. Turning on makes this computer's key; then copy the setup code to the others.
+            </Muted>
+          </Group>
+          {busy && <Muted>Checking the server…</Muted>}
+          {error && (
+            <p className="m-0 text-warn" role="alert">
+              {error}
+            </p>
+          )}
+        </>
+      )}
+      {!saved && <Muted>{sync ? 'Save to start syncing.' : 'Save to stop syncing. What is already synced stays on the server and on this computer.'}</Muted>}
+    </>
+  )
+}
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).host
+  } catch {
+    return url
+  }
 }

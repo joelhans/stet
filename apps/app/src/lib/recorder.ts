@@ -64,6 +64,8 @@ export interface RecorderContext {
   /** What a call belongs to: the step, and the Shape pass on screen. */
   where(): { depth: string; pass: string }
   header(): Record<string, unknown>
+  /** Each line as it is written to the open file's recording: a synced file sends it to its other machines. */
+  mirror?(line: string): void
 }
 
 export interface Recorder {
@@ -97,7 +99,9 @@ export function createRecorder(files: FileSystem | null, ctx: RecorderContext): 
     if (!to) return
     const at = new Date().toISOString()
     const p = to
-    queue = queue.then(async () => files!.append(await p, JSON.stringify({ ...line, at }) + '\n')).catch((e) => console.error('recording', e))
+    const text = JSON.stringify({ ...line, at }) + '\n'
+    if (to === path) ctx.mirror?.(text)
+    queue = queue.then(async () => files!.append(await p, text)).catch((e) => console.error('recording', e))
   }
 
   async function locate(file: string): Promise<string> {

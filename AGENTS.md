@@ -48,7 +48,16 @@ A writing tool where AI critiques and questions but never writes.
 - The product is the desktop app. Inference comes from the `claude` / `codex`
   CLIs the writer already logs into (spawned by the Rust side, never a stored
   token). There are no HTTP providers and no API keys (removed for v0.6.0).
-  Do not add a server component or a web/mobile build.
+  Do not add a server component or a web/mobile build. The one exception
+  is Stet Sync (`apps/sync`, Joel's call, Dec 19, 2026): an optional,
+  self-hosted server the writer runs themselves (nobody runs one for
+  others) that keeps a PR file's session, brief and uncommitted text the
+  same on every machine. It stores only ciphertext: the app encrypts with
+  the writer's sync secret before anything leaves the machine, and names
+  documents by an HMAC of the file's identity. It is never between the
+  writer and a model. Its address, its token and the secret are kept in
+  Stet's settings on each machine (`Settings.sync`), and the app talks to
+  no other server.
 
 ## Layout
 
@@ -89,6 +98,23 @@ A writing tool where AI critiques and questions but never writes.
   an optional house `guide` (text the reader judges by), and
   `onImpression`; the heuristic word counts (long paragraph, long sentence)
   run only at `line`.
+- `packages/sync` — Stet Sync's client, pure TypeScript on WebCrypto and
+  Automerge (its WebAssembly loads only once sync is on, `initSync`).
+  `crypto.ts`: one 32-byte secret gives an AES-GCM key that seals every
+  chunk (bound to its document) and an HMAC key that names documents.
+  `setup.ts`: the setup code (`stet-sync:…`: server, token, secret) one
+  machine shows and the next pastes. `doc.ts` (`SyncDoc`): a file's
+  document is a flat map of entities, each an opaque JSON string at the
+  root (never under a shared map, which two machines would each create),
+  plus the draft as Automerge text; `write(before, after, text)` records
+  only what changed since `before`, so a key another machine added and
+  this one has not shown is never removed. `client.ts` (`SyncedFile`):
+  the local copy in the data folder is what Stet works from; changes
+  push 1.5 s after they settle (`saveSince` the server's mirror), a long
+  poll brings in other machines' chunks (`beforeRemote` lets the app write
+  what it holds first), and past 200 chunks a machine catches up and
+  folds them into a snapshot. `SyncedLog` is the append-only log a
+  synced recording goes to.
 - `packages/ai` — model clients (the `claude` and `codex` CLIs), schemas, prompts,
   providers, `discuss.ts` for per-note and whole-post conversations,
   `point.ts` (`pointTurn`) for working one Shape point with the writer
@@ -517,7 +543,7 @@ A writing tool where AI critiques and questions but never writes.
   workable in this draft instead.
   Settings (`SettingsPage.tsx`) fills the window over the app: Cancel and
   Save in its header, the categories down the left (Model, House guide,
-  Research, Appearance, and This file while the draft has a file), each with an icon
+  Research, Appearance, Meet your readers, Sync, and This file while the draft has a file), each with an icon
   and a one-line summary of what is set, and the chosen category's
   settings on the right. On a narrow window the categories run across the
   top and scroll sideways. Every category edits one snapshot that Save
@@ -694,6 +720,30 @@ A writing tool where AI critiques and questions but never writes.
   read should find and a brief already filled, written once to `sample/`
   in the app's data folder so it keeps its notes like any file), Open a
   draft, or a blank page.
+  Sync (`lib/sync.ts`, Settings ▸ Sync, `docs/plan-sync.md`): with a Stet
+  Sync server set, a PR file (only those: a local file has no name that
+  is the same on every machine) is the same on every machine the writer
+  turns sync on: the session, brief, PR record, the recording switch, and
+  the working copy's text including uncommitted edits. A file is known by
+  `identityOf` (`github.com/owner/repo#number:path`). `flatten` turns the
+  state into entities (`note/…`, `pass/…`, `point/<pass>/…`, `order/…`
+  for the order a machine last gave a list, `msg/<thread>/<id>`,
+  `draft/<n>`, `field/…`, `brief`, `pr`, `record`); messages get an `id`
+  and `at` as they join a thread (`stampMessages`, through App's
+  `setDiscussions`), so two machines' replies both stay, in time order.
+  `show()` opens a PR file's sync before loading it (`startSync`): the
+  first time a machine syncs a file it joins what it kept with the
+  server's (the server's wins on the same key; text edited on both sides
+  merges with `merge3`), and after that the synced copy is the file. While
+  it is open the app writes 700 ms after a change (`syncSoon`) and takes in
+  other machines' changes in place (`adoptRemote`: `replaceDoc` for the
+  text, then the session through `loadSession`, the notes re-anchored),
+  writing nothing back until they are in (`adopting`). A recording's lines
+  also go to the file's log, and Export Session… joins every machine's
+  sittings (`mergeRecordings`). The footer shows Synced, Syncing or Not
+  synced (with why) beside the branch. Settings ▸ Sync turns it on for the
+  first machine (server address and `STET_SYNC_TOKEN`, checked, then a new
+  secret), joins with a setup code, copies the code, or turns it off here.
   Platform-specific IO goes through `src/platform/`;
   `src-tauri/` is the Rust shell (file dialogs, store, allowlisted
   process spawning).
@@ -714,6 +764,15 @@ A writing tool where AI critiques and questions but never writes.
   pre-releases are skipped by `/releases/latest`. `Dockerfile` (built from
   the repository root) serves `dist` with Caddy (`Caddyfile`) on `$PORT`,
   8080 by default.
+- `apps/sync` — Stet Sync's server (`@stet/sync-server`): Node with its
+  built-in SQLite and no dependencies, run as TypeScript (`node
+  src/main.ts`). A mailbox per document: chunks in arrival order and at
+  most one snapshot standing for every chunk up to its `upto`; `GET
+  /v1/docs/:id?after&wait` long-polls up to 30 s, `POST` adds a chunk,
+  `PUT …/snapshot` folds. Every request but `/healthz` needs
+  `Authorization: Bearer $STET_SYNC_TOKEN`; CORS is open since the token
+  is what admits a machine. `Dockerfile` (built from the root) keeps the
+  database in `/data`. The writer deploys it (a VPS, ngrok) behind HTTPS.
 
 ## Logs and plans
 
@@ -731,6 +790,9 @@ app as it is. Fix bugs and hiccups; build features when Joel asks for them.
 - `pnpm --filter @stet/app desktop` — the Tauri app (needs Rust)
 - `pnpm --filter @stet/site dev` / `build` — the website; `docker build -f
   apps/site/Dockerfile -t stet-site .` from the root for its container
+- `STET_SYNC_TOKEN=… pnpm --filter @stet/sync-server start` — the sync
+  server; `docker build -f apps/sync/Dockerfile -t stet-sync .` from the
+  root for its container
 - `pnpm test` — vitest across packages
 - `pnpm check` — type checks (`astro check` for the site)
 - Work lands by pushing straight to main, with no pull request: rebase

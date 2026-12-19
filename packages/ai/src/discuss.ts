@@ -8,6 +8,9 @@ import type { Plan } from './talk.js'
 export interface DiscussionMessage {
   role: 'reader' | 'writer'
   text: string
+  /** Stamped when the message joins a thread (`stampMessages` in the app), so threads from two machines merge in order. */
+  id?: string
+  at?: string
   /** Set on a reader message that closed its note (a met revisit, or a conversation the reader called settled); the thread says so. */
   resolved?: boolean
   /** On a writer message about a Shape point: not something they said but their edit, the passage as it read when Stet checked it. */

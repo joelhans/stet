@@ -2,6 +2,7 @@ import { isProviderId, providerPreset, type ProviderId, type ResearchSources } f
 import { platform } from '../platform/index.js'
 import { readQuartet, type Quartet } from './quartet.js'
 import { READERS, type ReaderName } from '@stet/core'
+import type { SyncSetup } from '@stet/sync'
 
 export interface Settings {
   provider: ProviderId
@@ -18,6 +19,8 @@ export interface Settings {
   liveMarkdown: boolean
   /** How the draft is set. The interface stays Manrope. */
   draftFont: DraftFont
+  /** This machine's Stet Sync server and the writer's sync secret (`lib/sync.ts`); unset when PR files stay on this machine. */
+  sync?: SyncSetup
 }
 
 export const THEMES = ['light', 'dark', 'system'] as const
@@ -116,6 +119,7 @@ async function readSettings(): Promise<Settings> {
     liveMarkdown: typeof saved.liveMarkdown === 'boolean' ? saved.liveMarkdown : true,
     quartet: readQuartet(saved.quartet),
     dockReader: READERS.find(name => name === saved.dockReader),
+    ...(saved.sync && typeof saved.sync.url === 'string' && typeof saved.sync.token === 'string' && typeof saved.sync.secret === 'string' ? { sync: saved.sync } : {}),
   }
   // Persist the room even if the writer never opens Settings.
   if (JSON.stringify(settings.quartet) !== JSON.stringify(saved.quartet)) {

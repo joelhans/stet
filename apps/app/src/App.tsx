@@ -2,7 +2,7 @@ import { Activity, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { EditorView } from '@codemirror/view'
 import { EditorSelection, type StateEffect } from '@codemirror/state'
 import { openSearchPanel } from '@codemirror/search'
-import { AlertCircle, CircleArrowUp, Columns2, Settings as SettingsIcon } from 'lucide-react'
+import { AlertCircle, CircleArrowUp, Cloud, CloudOff, CloudUpload, Columns2, Settings as SettingsIcon } from 'lucide-react'
 import {
   composeCritics,
   answerBrief,
@@ -96,6 +96,8 @@ import {
 } from './editor/notes.js'
 import { hereOf, passagesOf, setHere, setReading as setReadingRanges } from './editor/reading.js'
 import { replaceDoc } from './editor/reload.js'
+import { openSync, stampMessages, type OpenedSync, type SyncedState } from './lib/sync.js'
+import type { SyncStatus } from '@stet/sync'
 import { hasConflictMarks, merge3 } from './lib/merge.js'
 import { platform, type AppUpdate, type MenuActions } from './platform/index.js'
 
@@ -218,7 +220,12 @@ export function App() {
   const [layoutTick, setLayoutTick] = useState(0)
 
   /** The draft conversation and threads for individual notes and points. */
-  const [discussions, setDiscussions] = useState<Record<string, DiscussionMessage[]>>({})
+  const [discussions, setDiscussionsState] = useState<Record<string, DiscussionMessage[]>>({})
+  // Every message gets an id and a time as it joins a thread, so threads synced from two machines merge in order.
+  const setDiscussions = useCallback(
+    (u: React.SetStateAction<Record<string, DiscussionMessage[]>>) => setDiscussionsState((d) => stampMessages(typeof u === 'function' ? u(d) : u)),
+    [],
+  )
   const [discussBusy, setDiscussBusy] = useState<string | null>(null)
   /** Notes the reader is looking at again because their text changed. */
   const [revisiting, setRevisiting] = useState<Set<string>>(new Set())
@@ -268,6 +275,7 @@ export function App() {
     doc: () => ({ text: view.current?.state.doc.toString() ?? '', draft: latest.current.drafting.draft }),
     where: () => ({ depth: latest.current.depth, pass: latest.current.activePass }),
     header: () => ({ app: import.meta.env.STET_VERSION, provider: latest.current.settings?.provider, model: latest.current.settings?.model || 'default' }),
+    mirror: (line) => sync.current?.record(line),
   })
   const rec = recorder.current
 
@@ -299,8 +307,146 @@ export function App() {
   // The critique loop and async conversation turns read through this ref so they
   // always see the current render's values, never a stale closure.
   const notes = notesState.notes
-  const latest = useRef({ critic, modelCritic, brief, hasBrief, client, fileName, file, settings, discussions, notes, dirty, depth, passes, activePass, prFile, read, drafting, briefOpen })
-  latest.current = { critic, modelCritic, brief, hasBrief, client, fileName, file, settings, discussions, notes, dirty, depth, passes, activePass, prFile, read, drafting, briefOpen }
+  const latest = useRef({ critic, modelCritic, brief, hasBrief, client, fileName, file, settings, discussions, notes, dirty, depth, passes, activePass, prFile, read, drafting, briefOpen, recording })
+  latest.current = { critic, modelCritic, brief, hasBrief, client, fileName, file, settings, discussions, notes, dirty, depth, passes, activePass, prFile, read, drafting, briefOpen, recording }
+
+  /** The open PR file's sync (lib/sync.ts), while Settings ▸ Sync is on. */
+  const sync = useRef<OpenedSync | null>(null)
+  /** The file (`fileKey`) whose sync is starting or open. */
+  const syncKey = useRef<string | null>(null)
+  const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null)
+  /** Another machine's changes are being brought into the app's state; nothing is written back until they are in. */
+  const adopting = useRef(false)
+  /** Changes from another machine that came in before the file had finished opening. */
+  const pendingRemote = useRef<{ key: string; state: SyncedState; text: string | null } | null>(null)
+  const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  /** What syncs of the open file, as the app holds it now. */
+  function syncedNow(): SyncedState {
+    const { notes, discussions, depth, passes, activePass, read, drafting, brief, prFile, recording } = latest.current
+    return { session: { notes, discussions, depth, passes, activePass, read, ...drafting }, brief, pr: prFile, record: recording }
+  }
+
+  /** Send what changed here a moment after it settles, text and all. */
+  function syncSoon() {
+    if (!sync.current) return
+    if (syncTimer.current) clearTimeout(syncTimer.current)
+    syncTimer.current = setTimeout(() => {
+      syncTimer.current = null
+      if (sync.current && sessionLoaded.current && !adopting.current) sync.current.write(syncedNow(), view.current?.state.doc.toString() ?? null)
+    }, 700)
+  }
+
+  /** Write what is pending and stop syncing the open file. */
+  function closeSync(): Promise<void> {
+    const s = sync.current
+    syncKey.current = null
+    if (!s) return Promise.resolve()
+    sync.current = null
+    pendingRemote.current = null
+    if (syncTimer.current) clearTimeout(syncTimer.current)
+    syncTimer.current = null
+    if (sessionLoaded.current && !adopting.current) s.write(syncedNow(), view.current?.state.doc.toString() ?? null)
+    setSyncStatus(null)
+    return s.close().catch((e) => console.error('sync close', e))
+  }
+
+  /**
+   * Starts syncing a PR file (`key`) whose working copy reads `text`, when
+   * sync is on, and stores what other machines did so the file opens with
+   * it. Resolves to the text to open, or null when the file does not sync.
+   */
+  async function startSync(key: string, pr: PrFile, text: string): Promise<string | null> {
+    const setup = (await loadSettings()).sync
+    if (!setup || !platform.files) return null
+    syncKey.current = key
+    const brief = await loadBrief(key)
+    const local: SyncedState & { pr: PrFile } = { session: await loadSession(key, briefKey(brief ?? emptyBrief())), brief, pr, record: await isRecording(key) }
+    let opened: OpenedSync | null
+    try {
+      opened = await openSync(setup, local, text, {
+        current: () =>
+          latest.current.file !== key || !sessionLoaded.current || !view.current
+            ? { state: null, text: null }
+            : { state: adopting.current ? null : syncedNow(), text: view.current.state.doc.toString() },
+        remote: (state, remoteText) => void adoptRef.current(key, state, remoteText),
+        onStatus: (s) => {
+          if (syncKey.current === key) setSyncStatus(s)
+        },
+      })
+    } catch (e) {
+      console.error('sync', e)
+      setSyncStatus({ state: 'offline', error: errorText(e) })
+      return null
+    }
+    if (!opened) return null
+    if (syncKey.current !== key) {
+      void opened.close()
+      return null
+    }
+    const s = opened.state
+    if (s.session) await saveSession(key, s.session)
+    if (s.brief) await saveBrief(key, s.brief)
+    if (s.pr) await savePrFile(key, s.pr)
+    await setRecording(key, s.record)
+    sync.current = opened
+    setSyncStatus(opened.status())
+    return opened.text
+  }
+
+  /** Another machine changed the open file: its text, brief, PR record and session become the app's. */
+  async function adoptRemote(key: string, state: SyncedState, text: string | null) {
+    if (syncKey.current !== key) return
+    const v = view.current
+    // Still opening: brought in once the editor holds this file.
+    if (latest.current.file !== key || !sessionLoaded.current || !v) return void (pendingRemote.current = { key, state, text })
+    adopting.current = true
+    if (syncTimer.current) clearTimeout(syncTimer.current)
+    syncTimer.current = null
+    try {
+      if (text !== null && text !== v.state.doc.toString()) {
+        replaceDoc(v, text)
+        setDirty(text !== diskText.current)
+      }
+      if (state.pr && JSON.stringify(state.pr) !== JSON.stringify(latest.current.prFile)) {
+        await savePrFile(key, state.pr)
+        setPrFile(state.pr)
+        latest.current.prFile = state.pr
+      }
+      syncUncommitted()
+      const brief = state.brief ?? latest.current.brief
+      if (state.brief && JSON.stringify(state.brief) !== JSON.stringify(latest.current.brief)) {
+        await saveBrief(key, state.brief)
+        setBrief(state.brief)
+        latest.current.brief = state.brief
+        latest.current.hasBrief = briefSaid(state.brief)
+      }
+      if (state.record !== latest.current.recording) {
+        await setRecording(key, state.record)
+        setRecordingOn(state.record)
+        rec.open(state.record ? key : null, state.record)
+        if (state.record) rec.draft()
+      }
+      if (!state.session) return
+      await saveSession(key, state.session)
+      const s = await loadSession(key, briefKey(brief))
+      const now = view.current
+      if (!s || !now || latest.current.file !== key) return
+      setDepth(s.depth)
+      setPasses(s.passes)
+      setActivePass(s.activePass)
+      setRead(s.read)
+      const drafts = draftsOf(s)
+      setDrafting(drafts)
+      latest.current.drafting = drafts
+      setDiscussions(s.discussions)
+      now.dispatch({ effects: setNotes.of(reanchor(now.state.doc.toString(), s.notes)) })
+    } finally {
+      adopting.current = false
+    }
+  }
+  const adoptRef = useRef(adoptRemote)
+  adoptRef.current = adoptRemote
 
   async function checkProgram(s: Settings): Promise<void> {
     const program = providerPreset(s.provider).program
@@ -718,6 +864,9 @@ export function App() {
     if (savedNotes.current) effects.push(setNotes.of(savedNotes.current))
     v.dispatch({ effects })
     sessionLoaded.current = true
+    const pending = pendingRemote.current
+    pendingRemote.current = null
+    if (pending) requestAnimationFrame(() => void adoptRef.current(pending.key, pending.state, pending.text))
     movedRef.current = false
     checkMoved()
     if (latest.current.settings) void loop.current.runNow()
@@ -734,6 +883,11 @@ export function App() {
       void saveSession(file, { notes: notesState.notes, discussions, depth, passes, activePass, read, ...drafting })
     }, 500)
   }, [notesState.notes, discussions, depth, passes, activePass, read, drafting, file])
+
+  // The same changes, and the brief, the PR record and the recording switch, go to the other machines.
+  useEffect(() => {
+    if (sessionLoaded.current) syncSoon()
+  }, [notesState.notes, discussions, depth, passes, activePass, read, drafting, brief, prFile, recording])
 
   /** Write a pending session now, before another file replaces it. */
   /** Write a pending session now; resolves once it is stored. */
@@ -1727,6 +1881,8 @@ export function App() {
 
   const leaveRef = useRef(leaveDraft)
   leaveRef.current = leaveDraft
+  const closeSyncRef = useRef(closeSync)
+  closeSyncRef.current = closeSync
   // Closing the window or quitting asks about unsaved edits like opening another draft does, and writes the session first.
   useEffect(() => {
     platform.onWindowClose?.(async () => {
@@ -1736,6 +1892,7 @@ export function App() {
       try {
         const go = await leaveRef.current()
         if (go) await flushSession()
+        if (go) await closeSyncRef.current()
         return go
       } finally {
         asking.current = false
@@ -1859,24 +2016,30 @@ export function App() {
 
   async function show(name: string, handle: unknown, text: string) {
     flushSession()
+    void closeSync()
     sessionLoaded.current = false
     setFileName(name)
     fileHandle.current = handle
     const path = typeof handle === 'string' ? handle : null
     setFilePath(path)
     if (path && !isSample(path)) setRecent(await rememberRecent(path, name))
-    const pr = path ? await loadPrFile(path) : null
+    const key = fileKey(handle, name)
+    // A PR file opens as the other machines left it, uncommitted edits and all, when sync is on.
+    const disk = text
+    const found = path ? await loadPrFile(path) : null
+    const synced = found ? await startSync(key, found, text) : null
+    if (synced !== null) text = synced
+    const pr = found && synced !== null ? ((await loadPrFile(key)) ?? found) : found
     setPrFile(pr)
     latest.current.prFile = pr
     setUncommitted(pr !== null && text !== pr.base)
     setPrNewer(null)
     setPrMerged(null)
     setPrSync(null)
-    const key = fileKey(handle, name)
     const recordOn = path !== null && (await isRecording(key))
-    setDirty(false)
+    setDirty(text !== disk)
     setInitialDoc(text)
-    diskText.current = path ? text : null
+    diskText.current = path ? disk : null
     setOnDisk(null)
     setBriefOpen(false)
     const fileBrief = (await loadBrief(key, name)) ?? emptyBrief()
@@ -1927,7 +2090,9 @@ export function App() {
   async function exportSession() {
     if (!platform.exportFile) return
     rec.draft()
-    const recorded = await rec.read()
+    await rec.flush()
+    // A synced file's recording holds every machine's sittings; this machine's own file holds only its own.
+    const recorded = (sync.current && (await sync.current.recording().catch(() => null))) || (await rec.read())
     if (!recorded) return
     const { notes, discussions: talks, depth: d, passes: all, activePass: on, read: done, drafting: kept, fileName: name } = latest.current
     const session = { notes, discussions: talks, depth: d, passes: all, activePass: on, read: done, ...kept }
@@ -1968,8 +2133,22 @@ export function App() {
   saveRef.current = save
 
   async function onSaveSettings(next: Settings) {
+    const resync = JSON.stringify(settings?.sync) !== JSON.stringify(next.sync)
     setSettings(next)
     await saveSettings(next)
+    // Sync turned on, off, or to another server: the open PR file follows at once.
+    const pr = latest.current.prFile
+    const v = view.current
+    if (resync && pr && v) {
+      await flushSession()
+      await closeSync()
+      const key = latest.current.file
+      const text = await startSync(key, pr, v.state.doc.toString())
+      if (text !== null) {
+        const [session, brief, record, kept] = await Promise.all([loadSession(key, briefKey(latest.current.brief)), loadBrief(key), isRecording(key), loadPrFile(key)])
+        await adoptRemote(key, { session, brief, pr: kept, record }, text)
+      }
+    }
     await checkProgram(next)
     setShowSettings(false)
     if (editingStep && (settings?.provider !== next.provider || settings.model !== next.model || settings.guide !== next.guide || missingProgram)) {
@@ -2277,6 +2456,7 @@ export function App() {
         {prFile && (
           <BranchMenu key={file} ref={branchMenu} file={prFile} status={prSync} onPull={() => void checkPr(file, prFile, true)} onOpen={openPr} onMove={moveWork} />
         )}
+        {prFile && syncStatus && <SyncMark status={syncStatus} />}
         {prFile && uncommitted && (
           <button
             className="shrink-0 border-accent bg-accent text-white hover:border-accent-deep hover:bg-accent-deep"
@@ -2403,6 +2583,7 @@ export function App() {
                 const marks = view.current && passagesOf(view.current.state)
                 if (workingPoint && marks?.spots.length) updatePoint(workingPoint.id, (x) => ({ ...x, spots: marks.spots, at: marks.at }))
                 if (latest.current.prFile) syncUncommitted()
+                syncSoon()
                 if (editingStep) loop.current?.touch()
                 touchPoint()
                 checkMoved()
@@ -2555,5 +2736,20 @@ export function App() {
         </Dialog>
       )}
     </div>
+  )
+}
+
+/** Whether the open PR file's changes have reached the sync server, in the footer beside its branch. */
+function SyncMark({ status }: { status: SyncStatus }) {
+  const [Icon, label, title, tone] =
+    status.state === 'synced'
+      ? [Cloud, 'Synced', 'Everything here has reached your sync server.', 'text-muted']
+      : status.state === 'pending'
+        ? [CloudUpload, 'Syncing', 'Sending changes to your sync server…', 'text-muted']
+        : [CloudOff, 'Not synced', `${status.error} Changes are kept here and sent once it answers.`, 'text-caution']
+  return (
+    <span className={`flex shrink-0 items-center gap-1 ${tone}`} title={title} role="status">
+      <Icon size={14} strokeWidth={1.75} aria-hidden /> {label}
+    </span>
   )
 }
