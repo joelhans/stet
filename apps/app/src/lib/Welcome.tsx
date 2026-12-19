@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, CircleAlert, Copy, FileText, FolderOpen, RotateCcw, Sparkles } from 'lucide-react'
+import { Check, CircleAlert, Copy, FileText, FolderOpen, GitPullRequest, RotateCcw, Sparkles } from 'lucide-react'
 import { checkLogin, LOGIN_COMMAND, PROVIDERS, type CliLogin, type ProviderId } from '@stet/ai'
 import { platform } from '../platform/index.js'
 import { Wordmark } from './Wordmark.js'
@@ -14,6 +14,7 @@ export interface WelcomeProps {
   onPick: (provider: ProviderId) => void
   onSample: () => void
   onOpen: () => void
+  onOpenPr?: () => void
   /** A blank draft, in place of whatever is open. */
   onBlank: () => void
   onClose: () => void
@@ -22,10 +23,9 @@ export interface WelcomeProps {
 /**
  * The first screen on a first launch: what Stet is in a line, whether the
  * `claude` or `codex` it runs is installed and signed in (with the one
- * command that fixes each), and three ways in: the sample, a file, or a blank
- * page. It checks the CLIs itself, with no model call.
+ * command that fixes each), and ways to start a draft. No model call.
  */
-export function Welcome({ quartet, provider, onPick, onSample, onOpen, onBlank, onClose }: WelcomeProps) {
+export function Welcome({ quartet, provider, onPick, onSample, onOpen, onOpenPr, onBlank, onClose }: WelcomeProps) {
   const [logins, setLogins] = useState<Partial<Record<ProviderId, CliLogin>>>({})
   const [checking, setChecking] = useState(false)
 
@@ -91,7 +91,13 @@ export function Welcome({ quartet, provider, onPick, onSample, onOpen, onBlank, 
               <FolderOpen size={14} strokeWidth={2} aria-hidden />
               Open a draft…
             </button>
-            <button className="flex items-center justify-center gap-2 py-2" onClick={onBlank}>
+            {onOpenPr && (
+              <button className="flex items-center justify-center gap-2 py-2" onClick={onOpenPr}>
+                <GitPullRequest size={14} strokeWidth={2} aria-hidden />
+                Open a PR…
+              </button>
+            )}
+            <button className={`flex items-center justify-center gap-2 py-2 ${onOpenPr ? 'col-span-2' : ''}`} onClick={onBlank}>
               <FileText size={14} strokeWidth={2} aria-hidden />
               Start on a blank page
             </button>

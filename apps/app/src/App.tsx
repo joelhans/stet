@@ -574,6 +574,7 @@ export function App() {
     // Already open: nothing to pull over it, only the branch to check.
     if (local === latest.current.file && latest.current.prFile) {
       setShowOpenPr(false)
+      if (showWelcome) closeWelcome()
       void checkPr(local, latest.current.prFile)
       return
     }
@@ -596,6 +597,7 @@ export function App() {
     if (!(await openPath(local))) throw new Error(`Could not open the working copy at ${local}.`)
     if (prFile && !cardOpen) setCardOpen(false)
     setShowOpenPr(false)
+    if (showWelcome) closeWelcome()
   }
 
   /**
@@ -2694,16 +2696,19 @@ export function App() {
       {showOpenPr && <OpenPrDialog onOpen={openPr} onClose={() => setShowOpenPr(false)} />}
       {showCommit && prFile && <CommitDialog file={prFile} onCommit={commitPr} onClose={() => setShowCommit(false)} />}
       {showWelcome && settings && (
-        <Welcome
-          quartet={settings.quartet}
-          provider={settings.provider}
-          onPick={(provider) => void onSaveSettings({ ...settings, provider, model: providerPreset(provider).defaultModel })}
-          onSample={() => void openSample()}
-          // Cancelling the dialog leaves the welcome screen up, to pick another way in.
-          onOpen={() => void open().then((opened) => opened && closeWelcome())}
-          onClose={closeWelcome}
-          onBlank={() => void newDraft()}
-        />
+        <div inert={showOpenPr} className={showOpenPr ? 'relative z-0' : undefined}>
+          <Welcome
+            quartet={settings.quartet}
+            provider={settings.provider}
+            onPick={(provider) => void onSaveSettings({ ...settings, provider, model: providerPreset(provider).defaultModel })}
+            onSample={() => void openSample()}
+            // Cancelling either dialog leaves the welcome screen up, to pick another way in.
+            onOpen={() => void open().then((opened) => opened && closeWelcome())}
+            onOpenPr={platform.commands && platform.files ? () => setShowOpenPr(true) : undefined}
+            onClose={closeWelcome}
+            onBlank={() => void newDraft()}
+          />
+        </div>
       )}
       {showSettings && settings && (
         <SettingsPage
