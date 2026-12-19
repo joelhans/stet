@@ -173,6 +173,75 @@ async function machineId(): Promise<string> {
   return id
 }
 
+/** A synced PR file as the index lists it: enough to find and name it, never its text. */
+export interface SyncedEntry {
+  identity: string
+  pr: Omit<PrFile, 'sha' | 'base'>
+  /** When a machine last opened it. */
+  at: string
+}
+
+/**
+ * The writer's own list of synced files: one more sealed document, under a
+ * name only their machines can compute, so a new machine can offer the files
+ * the others sync. The server cannot list them itself; it sees only ids.
+ */
+const INDEX = 'stet:files'
+let indexQueue: Promise<unknown> = Promise.resolve()
+
+/** Runs `fn` on the index, one at a time, and sends what it wrote. Throws when the server cannot be reached; a write made then waits on this machine for the next time. */
+function withIndex<T>(setup: SyncSetup, fn: (file: SyncedFile) => T): Promise<T | null> {
+  const run = indexQueue.then(async () => {
+    const c = connect(setup)
+    if (!c) return null
+    const file = await SyncedFile.open({ server: c.server, keys: await c.keys, identity: INDEX, store })
+    const value = fn(file)
+    const offline = file.state.state === 'offline' ? file.state.error : null
+    await file.close()
+    if (offline !== null) throw new Error(offline)
+    return value
+  })
+  indexQueue = run.catch(() => {})
+  return run
+}
+
+/** Adds a file to the index, or updates its title and branch; `drop` is a file that moved away and leaves it. */
+export async function indexFile(setup: SyncSetup | null | undefined, pr: PrFile, drop?: PrFile): Promise<void> {
+  if (!setup) return
+  const { sha: _sha, base: _base, ...named } = pr
+  const entry: SyncedEntry = { identity: identityOf(pr), pr: named, at: new Date().toISOString() }
+  const gone = drop ? { [`file/${identityOf(drop)}`]: '' } : {}
+  await withIndex(setup, (f) => f.write(gone, { [`file/${entry.identity}`]: JSON.stringify(entry) })).catch((e) => console.error('sync index', e))
+}
+
+/** Every synced PR file, the last opened first. Throws when the server cannot be reached. */
+export async function listSynced(setup: SyncSetup): Promise<SyncedEntry[]> {
+  const entries = await withIndex(setup, (f) =>
+    Object.entries(f.entities()).flatMap(([k, v]) => {
+      if (!k.startsWith('file/')) return []
+      try {
+        return [JSON.parse(v) as SyncedEntry]
+      } catch {
+        return []
+      }
+    }),
+  )
+  return (entries ?? []).sort((a, b) => b.at.localeCompare(a.at))
+}
+
+/** What a synced file holds now: its text and the PR record, so a machine that never had it can make its working copy. */
+export async function peekSynced(setup: SyncSetup, identity: string): Promise<{ text: string | null; pr: PrFile | null }> {
+  const c = connect(setup)
+  if (!c) return { text: null, pr: null }
+  const file = await SyncedFile.open({ server: c.server, keys: await c.keys, identity, store })
+  try {
+    if (file.state.state === 'offline') throw new Error(file.state.error)
+    return { text: file.text(), pr: unflatten(file.entities()).pr }
+  } finally {
+    await file.close()
+  }
+}
+
 /** The server answers and takes the token: Settings ▸ Sync checks before keeping a setup. */
 export const checkServer = (setup: SyncSetup) => new SyncServer(setup.url, setup.token).check()
 
@@ -259,6 +328,7 @@ export async function openSync(setup: SyncSetup | null | undefined, local: Synce
     file.write({}, shown, text)
   }
   file.start()
+  void indexFile(setup, state.pr ?? local.pr)
 
   const machine = await machineId()
   const log = await SyncedLog.for(c.server, keys, identity)

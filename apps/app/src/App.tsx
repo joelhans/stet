@@ -96,7 +96,7 @@ import {
 } from './editor/notes.js'
 import { hereOf, passagesOf, setHere, setReading as setReadingRanges } from './editor/reading.js'
 import { replaceDoc } from './editor/reload.js'
-import { openSync, stampMessages, type OpenedSync, type SyncedState } from './lib/sync.js'
+import { indexFile, listSynced, openSync, peekSynced, stampMessages, type OpenedSync, type SyncedEntry, type SyncedState } from './lib/sync.js'
 import type { SyncStatus } from '@stet/sync'
 import { hasConflictMarks, merge3 } from './lib/merge.js'
 import { platform, type AppUpdate, type MenuActions } from './platform/index.js'
@@ -601,6 +601,39 @@ export function App() {
   }
 
   /**
+   * Open a file another machine syncs. A machine that never had it makes its
+   * working copy from what sync holds (the text with uncommitted edits, and
+   * the PR record), so it is a PR file from the start; opening then joins
+   * its sync like any PR file's.
+   */
+  async function openSynced(entry: SyncedEntry) {
+    const setup = latest.current.settings?.sync
+    const files = platform.files
+    if (!setup || !files) return
+    const local = await workingCopyPath(entry.pr)
+    if (local === latest.current.file && latest.current.prFile) return setShowOpenPr(false)
+    const from = latest.current.file
+    const have = (await loadPrFile(local)) !== null && (await files.exists(local))
+    let made: { text: string; pr: PrFile } | null = null
+    if (!have) {
+      const held = await peekSynced(setup, entry.identity)
+      // A file whose text never reached sync comes from the branch, as Open PR does.
+      const remote = held.pr && held.text !== null ? null : await fetchFile(platform.commands!, entry.pr)
+      const pr: PrFile = held.pr ?? { ...entry.pr, sha: remote!.sha, base: remote!.text }
+      made = { text: held.text ?? remote?.text ?? pr.base, pr }
+    }
+    if (latest.current.file !== from) return
+    if (!(await leaveDraft())) return setShowOpenPr(false)
+    if (made) {
+      await files.mkdir(local.slice(0, local.length - fileNameOf(local).length))
+      await files.write(local, made.text)
+      await savePrFile(local, made.pr)
+    }
+    if (!(await openPath(local))) throw new Error(`Could not open the working copy at ${local}.`)
+    setShowOpenPr(false)
+  }
+
+  /**
    * Has the PR's branch moved on since the working copy was pulled? Without
    * edits here the working copy just takes the branch's version; with them,
    * the writer picks.
@@ -668,6 +701,8 @@ export function App() {
     await moveBrief(from, to)
     await moveRecording(files, from, to)
     await forgetPrFile(from)
+    // The synced file list names the new path, not the old one.
+    void indexFile(latest.current.settings?.sync, next, pr)
     setRecent(await forgetRecent(from))
     const draft = v.state.doc.toString()
     await show(fileNameOf(to), to, draft)
@@ -2693,7 +2728,14 @@ export function App() {
         </div>
       </main>
 
-      {showOpenPr && <OpenPrDialog onOpen={openPr} onClose={() => setShowOpenPr(false)} />}
+      {showOpenPr && (
+        <OpenPrDialog
+          onOpen={openPr}
+          onClose={() => setShowOpenPr(false)}
+          listSynced={settings?.sync ? () => listSynced(settings.sync!) : null}
+          onOpenSynced={openSynced}
+        />
+      )}
       {showCommit && prFile && <CommitDialog file={prFile} onCommit={commitPr} onClose={() => setShowCommit(false)} />}
       {showWelcome && settings && (
         <div inert={showOpenPr} className={showOpenPr ? 'relative z-0' : undefined}>

@@ -2,13 +2,13 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { initSync, SyncDoc } from '@stet/sync'
 import type { Note, Point } from '@stet/core'
 import type { DiscussionMessage } from '@stet/ai'
-import { flatten, mergeRecordings, openSync, stampMessages, unflatten, type OpenedSync, type SyncedState } from './sync.js'
+import { flatten, listSynced, mergeRecordings, openSync, peekSynced, stampMessages, unflatten, type OpenedSync, type SyncedState } from './sync.js'
 import { newSecret, toBase64Url } from '@stet/sync'
 import type { Session } from './sessionStore.js'
 import type { PrFile } from './github.js'
 
 // Two computers in one test: each has its own data folder and settings store, switched by `on`.
-const machines = { a: new Map<string, string>(), b: new Map<string, string>() }
+const machines = { a: new Map<string, string>(), b: new Map<string, string>(), c: new Map<string, string>() }
 let on: keyof typeof machines = 'a'
 vi.mock('../platform/index.js', () => ({
   platform: {
@@ -161,5 +161,14 @@ describe('openSync', () => {
     const again = await open('a', { session: null, brief: null, pr, record: false }, 'stale text on disk')
     expect(again.text).toBe('Opening, rewritten on the laptop.\n\nMiddle.\n\nEnd, from Linux.\n')
     expect(again.state.session!.notes.map((n) => n.id).sort()).toEqual(['linux', 'n1', 'n2'])
+
+    // A third computer has nothing of it yet: the list names it, and opening it from there gets the text and the PR record.
+    on = 'c'
+    const listed = await listSynced(setup)
+    expect(listed.map((e) => e.identity)).toEqual(['github.com/joel/site#7:posts/why-stet.md'])
+    expect(listed[0]!.pr).toEqual({ url: pr.url, number: 7, title: 'Why Stet', owner: 'joel', repo: 'site', branch: 'why-stet', path: 'posts/why-stet.md' })
+    const held = await peekSynced(setup, listed[0]!.identity)
+    expect(held.text).toBe('Opening, rewritten on the laptop.\n\nMiddle.\n\nEnd, from Linux.\n')
+    expect(held.pr).toEqual(pr)
   })
 })

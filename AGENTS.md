@@ -740,7 +740,12 @@ A writing tool where AI critiques and questions but never writes.
   text, then the session through `loadSession`, the notes re-anchored),
   writing nothing back until they are in (`adopting`). A recording's lines
   also go to the file's log, and Export Session… joins every machine's
-  sittings (`mergeRecordings`). The footer shows Synced, Syncing or Not
+  sittings (`mergeRecordings`). Each synced file is listed in one more
+  sealed document, the index (`stet:files`, `indexFile`, `listSynced`), so
+  Open PR offers "From your other computers": picking one on a machine
+  that never had it makes the working copy from what sync holds
+  (`peekSynced`, `openSynced` in App), the text and PR record included.
+  The footer shows Synced, Syncing or Not
   synced (with why) beside the branch. Settings ▸ Sync turns it on for the
   first machine (server address and `STET_SYNC_TOKEN`, checked, then a new
   secret), joins with a setup code, copies the code, or turns it off here.

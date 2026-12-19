@@ -2,6 +2,7 @@ import { useEffect, useState, type RefObject } from 'react'
 import { AlertCircle, ChevronUp, GitPullRequest } from 'lucide-react'
 import { fetchPullRequest, isPrUrl, type PrFile, type PullRequest } from './github.js'
 import { fileNameOf } from './recentStore.js'
+import type { SyncedEntry } from './sync.js'
 import { platform } from '../platform/index.js'
 import { Dialog, ErrorText, Footer, Muted, code, primary } from './Dialog.js'
 
@@ -144,11 +145,16 @@ export function OpenPrDialog({
   onClose,
   current,
   moving,
+  listSynced,
+  onOpenSynced,
 }: {
   onOpen: (pr: PullRequest, path: string) => Promise<void>
   onClose: () => void
   current?: PrFile
   moving?: boolean
+  /** With sync on: the files the writer's other machines sync, to open here without going through GitHub first. */
+  listSynced?: (() => Promise<SyncedEntry[]>) | null
+  onOpenSynced?: (entry: SyncedEntry) => Promise<void>
 }) {
   const gh = platform.commands!
   const [url, setUrl] = useState(current?.url ?? '')
@@ -157,10 +163,23 @@ export function OpenPrDialog({
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [installed, setInstalled] = useState<boolean | undefined>(undefined)
+  const [synced, setSynced] = useState<SyncedEntry[] | 'loading' | { error: string } | null>(listSynced && !current ? 'loading' : null)
   useEffect(() => {
     void gh.detect('gh').then((v) => setInstalled(v !== null))
     if (current) void find()
+    if (listSynced && !current) void listSynced().then(setSynced, (e) => setSynced({ error: errorText(e) }))
   }, [])
+
+  async function pickSynced(entry: SyncedEntry) {
+    setBusy(entry.identity)
+    setError('')
+    try {
+      await onOpenSynced!(entry)
+    } catch (e) {
+      setError(errorText(e))
+      setBusy(null)
+    }
+  }
 
   async function pick(found: PullRequest, path: string) {
     setBusy(path)
@@ -234,6 +253,31 @@ export function OpenPrDialog({
     )
   return (
     <Dialog id="open-pr" title="Open from a pull request" onClose={onClose}>
+      {synced === 'loading' && <Muted>Looking for files your other computers sync…</Muted>}
+      {synced && typeof synced === 'object' && 'error' in synced && <p className="mb-3.5 leading-normal text-caution">Couldn’t list the files your other computers sync. {synced.error}</p>}
+      {Array.isArray(synced) && synced.length > 0 && (
+        <div className="mb-4">
+          <p className="mb-1.5 font-semibold">From your other computers</p>
+          <ul className="grid gap-1">
+            {synced.map((entry) => (
+              <li key={entry.identity} className="min-w-0">
+                <button
+                  className="flex w-full flex-col items-start rounded-xl border-0 bg-wash px-3 py-2.5 text-left hover:bg-accent-soft"
+                  disabled={busy !== null}
+                  title={`${entry.pr.owner}/${entry.pr.repo}: ${entry.pr.path}`}
+                  onClick={() => void pickSynced(entry)}
+                >
+                  <span className="w-full truncate font-semibold">{busy === entry.identity ? `Opening ${fileNameOf(entry.pr.path)}…` : fileNameOf(entry.pr.path)}</span>
+                  <span className="w-full truncate text-xs text-muted">
+                    #{entry.pr.number} {entry.pr.title} · {entry.pr.owner}/{entry.pr.repo}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-4 mb-1 font-semibold">Or another pull request</p>
+        </div>
+      )}
       <Muted>
         Stet pulls one Markdown file from the PR's branch and commits your edits back to that branch, through your own <code className={code}>gh</code> login.
         Nothing is cloned.
