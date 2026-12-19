@@ -26,25 +26,9 @@ artifact.
 
 ## Setting it up
 
-1. Deploy the server behind HTTPS with a long random token:
-
-   ```sh
-   docker build -f apps/sync/Dockerfile -t stet-sync .
-   docker run -d --restart unless-stopped -p 8080:8080 -v stet-sync:/data \
-     -e STET_SYNC_TOKEN="$(openssl rand -base64 32)" stet-sync
-   ```
-
-2. On the first machine, Settings ▸ Sync ▸ Or set up your first computer:
-   the server's address and the token. Turn on checks the server and makes
-   the secret. Save.
-3. Copy setup code there, and on each other machine paste it under Join
-   from another computer. Save.
-4. Open the PR file (File ▸ Open PR…) on each machine once. From then on it
-   opens as the last machine left it, and the footer says whether it has
-   synced.
-
-Lose the setup code and every machine, and what the server holds cannot
-be read; each machine's own copy stays usable.
+`apps/sync/README.md` has the setup: the server behind HTTPS with Caddy or
+ngrok, connecting each computer, and a prompt to paste into an agent on the
+server that asks which route to use and sets it up.
 
 ## Limits
 

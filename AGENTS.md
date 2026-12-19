@@ -772,7 +772,9 @@ A writing tool where AI critiques and questions but never writes.
   `PUT …/snapshot` folds. Every request but `/healthz` needs
   `Authorization: Bearer $STET_SYNC_TOKEN`; CORS is open since the token
   is what admits a machine. `Dockerfile` (built from the root) keeps the
-  database in `/data`. The writer deploys it (a VPS, ngrok) behind HTTPS.
+  database in `/data`. The writer deploys it (a VPS, ngrok) behind HTTPS;
+  `README.md` is the setup, with Caddy or ngrok and a prompt an agent on the
+  server can follow.
 
 ## Logs and plans
 
