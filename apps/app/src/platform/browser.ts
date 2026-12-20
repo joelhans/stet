@@ -29,11 +29,11 @@ declare global {
 
 const hasFsAccess = () => typeof window.showOpenFilePicker === 'function'
 
-async function openWithInput(): Promise<OpenedFile | null> {
+async function openWithInput(accept = '.md,.mdx,.markdown,text/markdown'): Promise<OpenedFile | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input')
     input.type = 'file'
-    input.accept = '.md,.mdx,.markdown,text/markdown'
+    input.accept = accept
     input.onchange = async () => {
       const file = input.files?.[0]
       resolve(file ? { name: file.name, text: await file.text(), handle: null } : null)
@@ -64,6 +64,7 @@ export const browserPlatform: Platform = {
   commands: null,
   files: null,
   exportFile: null,
+  openSession: () => openWithInput('.jsonl'),
   watchFile: null,
   async pickDirectory() {
     return null

@@ -45,6 +45,8 @@ export interface Platform {
   watchFile: ((path: string, onChange: () => void) => Promise<() => void>) | null
   /** Asks where to save a session recording (File ▸ Export Session…) and writes it there; false when the writer cancelled. Desktop only. */
   exportFile: ((suggestedName: string, text: string) => Promise<boolean>) | null
+  /** Asks for a session recording (`.stet-session.jsonl`, or a recording from `recordings/`) to replay. */
+  openSession(): Promise<{ name: string; text: string } | null>
   /** Folder picker returning an absolute path. Desktop only. */
   pickDirectory(): Promise<string | null>
   /** Open a web page in the writer's browser. */
@@ -103,6 +105,7 @@ export interface MenuActions {
   welcome(): void
   checkForUpdate(): void
   exportSession(): void
+  replay(): void
 }
 
 /** What the menus show: which items apply to the open file, and the files under Open Recent. */

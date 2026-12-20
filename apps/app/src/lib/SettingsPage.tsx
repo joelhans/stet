@@ -19,6 +19,8 @@ export interface SettingsPageProps {
   recording: boolean | null
   /** Takes effect at once, like Reset: it is about this file, not the snapshot Save keeps. */
   onRecording: (on: boolean) => void
+  /** Play this file's recording back, or a session file. */
+  onReplay: () => void
 }
 
 type Category = 'model' | 'guide' | 'research' | 'appearance' | 'witness' | 'file'
@@ -30,7 +32,7 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
  * settings on the right (on a narrow window the categories run across the
  * top). Every category edits one snapshot, saved together by Save.
  */
-export function SettingsPage({ settings, onSave, onClose, fileName, onResetFile, recording, onRecording }: SettingsPageProps) {
+export function SettingsPage({ settings, onSave, onClose, fileName, onResetFile, recording, onRecording, onReplay }: SettingsPageProps) {
   const [category, setCategory] = useState<Category>('model')
   const [confirmingReset, setConfirmingReset] = useState(false)
   // The page edits a snapshot and hands it back on Save.
@@ -339,11 +341,21 @@ export function SettingsPage({ settings, onSave, onClose, fileName, onResetFile,
                     <div className="grid gap-0.5">
                       <span className="font-semibold">Record this session</span>
                       <Muted className="mb-0">
-                        Keeps every read and reply with exactly what Stet was sent and what came back, and the draft as each one read it, on this computer. File ▸ Export Session… saves it as one file. Nothing is sent anywhere.
+                        Keeps every edit to the draft as you make it (typing, pasting, undoing), what you copy in Stet, and every read and reply with exactly
+                        what Stet was sent and what came back, on this computer. File ▸ Export Session… saves it as one file. Nothing is sent anywhere.
                       </Muted>
                     </div>
                   </label>
                 )}
+                <div className="mt-3 grid gap-0.5 pl-6">
+                  <Muted className="mb-1.5">
+                    Replay plays the draft back keystroke by keystroke and checks each paste against what the models said. It is evidence of how you wrote, not
+                    proof: the log is written on your computer, and it covers only what happened in Stet.
+                  </Muted>
+                  <span>
+                    <button onClick={onReplay}>Replay…</button>
+                  </span>
+                </div>
               </Section>
             )}
           </div>

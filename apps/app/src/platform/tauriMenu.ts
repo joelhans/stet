@@ -73,6 +73,7 @@ export function tauriMenu(): AppMenu {
         commit,
         onGitHub,
         exportSession,
+        item('Replay Session…', undefined, (a) => a.replay()),
         sep,
         // On macOS Settings and Quit live in the app menu.
         ...(mac ? [{ item: 'CloseWindow' } as const] : [settings, sep, quit]),

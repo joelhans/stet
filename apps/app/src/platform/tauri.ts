@@ -69,6 +69,11 @@ export const tauriPlatform: Platform = {
     await writeTextFile(path, text)
     return true
   },
+  async openSession() {
+    const path = await openDialog({ multiple: false, directory: false, filters: [{ name: 'Stet session', extensions: ['jsonl'] }] })
+    if (!path) return null
+    return { name: baseName(path), text: await readTextFile(path) }
+  },
   // The folder is watched, not the file: editors and git replace a file by
   // writing a new one and renaming it over the old, which a watch on the
   // file itself loses track of.
