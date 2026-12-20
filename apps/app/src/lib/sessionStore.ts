@@ -9,8 +9,10 @@ export interface Session {
   notes: Note[]
   /** One draft conversation under TALK_KEY and separate threads by note or point id. */
   discussions: Record<string, DiscussionMessage[]>
-  /** The step the writer was on in this file. */
+  /** Last reader step, even when the writer has returned to Write. */
   depth: Depth
+  /** Older sessions recorded only depth, so they cannot distinguish Write from Shape or Line. */
+  cardOpen?: boolean
   /** Every Shape pass, oldest first; never empty. */
   passes: ShapePass[]
   /** The pass on screen at Shape. */
@@ -198,6 +200,7 @@ export async function loadSession(file: string, brief: string): Promise<Session 
       notes,
       discussions,
       depth: stepOf(s.depth),
+      cardOpen: s.cardOpen === true,
       passes,
       activePass,
       ...draftsOf(s),

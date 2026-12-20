@@ -4,6 +4,18 @@ import { currentPoint, loadSession, newPass, nextPlanned, saveSession, type Shap
 
 vi.mock('../platform/index.js', () => ({ platform: { store: new Map<string, string>() } }))
 
+it('remembers Write separately from the last reader step, per file', async () => {
+  await platform.store.set('session:old', JSON.stringify({ passes: [newPass()], depth: 'shape' }))
+  const old = (await loadSession('old', ''))!
+  expect(old.cardOpen).toBe(false)
+  await saveSession('writing', { ...old, depth: 'line', cardOpen: false })
+  await saveSession('editing', { ...old, depth: 'line', cardOpen: true })
+  await saveSession('shaping', { ...old, depth: 'shape', cardOpen: true })
+  expect(await loadSession('writing', '')).toMatchObject({ depth: 'line', cardOpen: false })
+  expect(await loadSession('editing', '')).toMatchObject({ depth: 'line', cardOpen: true })
+  expect(await loadSession('shaping', '')).toMatchObject({ depth: 'shape', cardOpen: true })
+})
+
 it('continues the plan in order before returning to unfinished work in a skipped pass', () => {
   const first: ShapePass = { ...newPass('Hook'), plan: 'a', current: 'done', points: [
     { id: 'done', status: 'done', text: 'Start later.', spots: [] },
