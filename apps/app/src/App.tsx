@@ -314,6 +314,8 @@ export function App() {
   const sync = useRef<OpenedSync | null>(null)
   /** The file (`fileKey`) whose sync is starting or open. */
   const syncKey = useRef<string | null>(null)
+  /** Bumped by every start and close, so an open that another one overtook (the same file opened twice at once) steps aside. */
+  const syncRun = useRef(0)
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null)
   /** Another machine's changes are being brought into the app's state; nothing is written back until they are in. */
   const adopting = useRef(false)
@@ -359,6 +361,7 @@ export function App() {
   function closeSync(): Promise<void> {
     const s = sync.current
     syncKey.current = null
+    syncRun.current++
     if (!s) return Promise.resolve()
     sync.current = null
     pendingRemote.current = null
@@ -381,6 +384,7 @@ export function App() {
     const setup = (await loadSettings()).sync
     if (!setup || !platform.files) return null
     syncKey.current = key
+    const run = ++syncRun.current
     const brief = await loadBrief(key)
     const local: SyncedState & { pr: PrFile } = { session: await loadSession(key, briefKey(brief ?? emptyBrief())), brief, pr, record: await isRecording(key) }
     let opened: OpenedSync | null
@@ -401,7 +405,7 @@ export function App() {
       return null
     }
     if (!opened) return null
-    if (syncKey.current !== key) {
+    if (syncRun.current !== run) {
       void opened.close()
       return null
     }

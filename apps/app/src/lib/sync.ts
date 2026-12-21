@@ -274,7 +274,22 @@ export interface SyncHooks {
  * same thing; edits to the text on both sides merge), and from then on the
  * synced copy is the file's state.
  */
-export async function openSync(setup: SyncSetup | null | undefined, local: SyncedState & { pr: PrFile }, text: string, hooks: SyncHooks): Promise<OpenedSync | null> {
+export function openSync(setup: SyncSetup | null | undefined, local: SyncedState & { pr: PrFile }, text: string, hooks: SyncHooks): Promise<OpenedSync | null> {
+  // One live sync per file in this app: a second copy would hear the first's
+  // pushes as another machine's changes and feed them back, round and round.
+  // Opening the file again closes the earlier copy first, and waits for it,
+  // so its last changes are kept before the new one loads.
+  const identity = identityOf(local.pr)
+  const before = live.get(identity)
+  const opening = (before ? before.then((o) => o?.close()).catch(() => {}) : Promise.resolve()).then(() => open(setup, local, text, hooks))
+  live.set(identity, opening)
+  return opening
+}
+
+/** The sync open for each file (by `identityOf`), or opening. */
+const live = new Map<string, Promise<OpenedSync | null>>()
+
+async function open(setup: SyncSetup | null | undefined, local: SyncedState & { pr: PrFile }, text: string, hooks: SyncHooks): Promise<OpenedSync | null> {
   const c = connect(setup)
   if (!c) return null
   const keys = await c.keys
@@ -344,7 +359,7 @@ export async function openSync(setup: SyncSetup | null | undefined, local: Synce
   }
   const logTimer = setInterval(() => void (pending && flushLog()), 10_000)
 
-  return {
+  const self: OpenedSync = {
     state,
     text: merged,
     write(next, nextText) {
@@ -363,8 +378,13 @@ export async function openSync(setup: SyncSetup | null | undefined, local: Synce
     async close() {
       clearInterval(logTimer)
       await Promise.all([file!.close(), pending ? flushLog() : flushing])
+      const cur = live.get(identity)
+      void cur?.then((o) => {
+        if (o === self && live.get(identity) === cur) live.delete(identity)
+      })
     },
   }
+  return self
 }
 
 /** Joins what each machine recorded: a machine's lines stay in its order and each sitting (from one header to the next) stays whole; sittings go in the order they began. */

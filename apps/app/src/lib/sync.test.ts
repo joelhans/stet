@@ -112,23 +112,33 @@ describe('mergeRecordings', () => {
 describe('openSync', () => {
   // The sync server's API, in memory.
   const chunks: { doc: string; seq: number; data: string }[] = []
+  let wake: (() => void)[] = []
   const server = async (url: string | URL | Request, init?: RequestInit) => {
     const u = new URL(String(url))
     const doc = u.pathname.split('/')[3]!
     if (init?.method === 'POST') {
       chunks.push({ doc, seq: chunks.length + 1, data: JSON.parse(String(init.body)).data })
+      for (const w of wake.splice(0)) w()
       return Response.json({ seq: chunks.length, count: chunks.filter((c) => c.doc === doc).length })
     }
     const after = Number(u.searchParams.get('after'))
-    const found = chunks.filter((c) => c.doc === doc && c.seq > after)
-    // A long poll with nothing new waits, as the real server does, until the machine closes.
-    if (!found.length && Number(u.searchParams.get('wait')) > 0) await new Promise((r) => init?.signal?.addEventListener('abort', r))
+    let found = chunks.filter((c) => c.doc === doc && c.seq > after)
+    // A long poll with nothing new waits, as the real server does, for a push or the machine closing.
+    if (!found.length && Number(u.searchParams.get('wait')) > 0) {
+      await new Promise<void>((r) => {
+        wake.push(r)
+        init?.signal?.addEventListener('abort', () => r())
+      })
+      if (init?.signal?.aborted) throw new DOMException('aborted', 'AbortError')
+      found = chunks.filter((c) => c.doc === doc && c.seq > after)
+    }
     return Response.json({ chunks: found, count: 0 })
   }
   const opened: OpenedSync[] = []
   afterEach(async () => {
     await Promise.all(opened.splice(0).map((o) => o.close()))
     vi.unstubAllGlobals()
+    wake = []
   })
 
   const setup = { url: 'https://sync.test', token: 'token-token-token', secret: toBase64Url(newSecret()) }
@@ -143,6 +153,25 @@ describe('openSync', () => {
     opened.pop()
     return o
   }
+
+  it('keeps one live copy when the app opens a file twice at once, so its own edits never come back as another machine’s', async () => {
+    vi.stubGlobal('fetch', vi.fn(server))
+    on = 'a'
+    const heard = [0, 0]
+    const twice = [0, 1].map((i) =>
+      openSync(setup, { session: session(), brief: null, pr: { ...pr, path: 'posts/twice.md' }, record: false }, 'Opening.\n', {
+        ...hooks,
+        current: () => ({ state: null, text: null }),
+        remote: () => void heard[i]!++,
+      }),
+    )
+    const [first, second] = (await Promise.all(twice)) as OpenedSync[]
+    opened.push(second!)
+    second!.write({ session: session(), brief: null, pr, record: false }, 'Opening, typed here.\n')
+    await new Promise((r) => setTimeout(r, 2500))
+    expect(heard).toEqual([0, 0])
+    expect(first!.status()).toBeDefined()
+  })
 
   it('opens on a second machine with the first one’s uncommitted edits and session, and merges its own', async () => {
     vi.stubGlobal('fetch', vi.fn(server))
@@ -164,7 +193,7 @@ describe('openSync', () => {
 
     // A third computer has nothing of it yet: the list names it, and opening it from there gets the text and the PR record.
     on = 'c'
-    const listed = await listSynced(setup)
+    const listed = (await listSynced(setup)).filter((e) => e.pr.path === pr.path)
     expect(listed.map((e) => e.identity)).toEqual(['github.com/joel/site#7:posts/why-stet.md'])
     expect(listed[0]!.pr).toEqual({ url: pr.url, number: 7, title: 'Why Stet', owner: 'joel', repo: 'site', branch: 'why-stet', path: 'posts/why-stet.md' })
     const held = await peekSynced(setup, listed[0]!.identity)
