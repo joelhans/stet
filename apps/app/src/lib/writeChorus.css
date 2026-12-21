@@ -1,0 +1,171 @@
+.canvas {
+  --room: clamp(322px, 29vw, 448px);
+  --speed: 360ms;
+  --ease: cubic-bezier(0.2, 0.85, 0.24, 1);
+}
+.canvas[data-place="Write"] > main {
+  transition: margin-right var(--speed) var(--ease);
+}
+.canvas[data-place="Write"][data-awake="true"] > main {
+  margin-right: calc(var(--room) + 5vw);
+}
+#wake {
+  position: absolute;
+  right: 3vw;
+  top: 74px;
+  width: var(--room);
+  bottom: 55px;
+  pointer-events: none;
+  z-index: 6;
+  font-size: 14px;
+}
+#wake .wake-button {
+  position: absolute;
+  right: 0;
+  top: 0;
+  min-height: 46px;
+  justify-content: center;
+  width: 124px;
+  pointer-events: auto;
+  transition:
+    width var(--speed) var(--ease),
+    right var(--speed) var(--ease);
+  z-index: 1;
+  touch-action: manipulation;
+}
+#wake[data-mode="open"] .wake-button {
+  width: 198px;
+  right: calc(100% - 198px);
+}
+#wake .witness-eye {
+  --delay: var(--lag);
+  transition: scale 250ms var(--ease) var(--delay);
+}
+#wake:not([data-mode="open"]) .witness-gaze {
+  transform: translate(var(--x, 0px), var(--y, 0px));
+  transition: transform 130ms ease-out;
+}
+#wake .witness-awake {
+  transition:
+    transform 205ms cubic-bezier(0.15, 0.72, 0.27, 1.35) var(--delay),
+    opacity 95ms var(--delay);
+}
+#wake .witness-sleep {
+  transition: opacity 115ms var(--delay);
+}
+#wake:is([data-mode="sleep"], [data-mode="peek"]) .witness-awake {
+  opacity: 0;
+  transform: translateY(6px) scaleY(0.03);
+}
+#wake:is([data-mode="sleep"], [data-mode="peek"]) .witness-sleep {
+  opacity: 1;
+}
+#wake[data-mode="peek"] .witness-eye:nth-child(2) .witness-awake {
+  opacity: 1;
+  transform: translateY(4px) scaleY(0.52);
+}
+#wake[data-mode="peek"] .witness-eye:nth-child(2) .witness-sleep {
+  opacity: 0;
+}
+#wake[data-mode="sleep"] .witness-eye:nth-child(2) {
+  --delay: 235ms;
+}
+#wake[data-mode="hover"] .witness-eye {
+  scale: 1.1;
+}
+#wake .hint {
+  position: absolute;
+  top: 100%;
+  font-weight: 750;
+  font-size: 13px;
+  color: var(--color-accent-deep);
+  opacity: 0;
+  transform: translateY(-5px);
+  transition:
+    opacity 130ms,
+    transform 180ms;
+  pointer-events: none;
+}
+#wake[data-mode="hover"] .hint {
+  opacity: 1;
+  transform: none;
+  transition-delay: 100ms;
+  pointer-events: auto;
+  padding: 0 10px 6px;
+}
+.wake-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  position: absolute;
+  inset: 0;
+  padding-top: 64px;
+  opacity: 0;
+  transform: translate(12px, 5px);
+  transition:
+    opacity 120ms,
+    transform 200ms;
+  visibility: hidden;
+}
+#wake[data-mode="open"] .wake-panel {
+  visibility: visible;
+  pointer-events: auto;
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 220ms 110ms,
+    transform 280ms var(--ease) 110ms;
+}
+/* Align the X's ink with the composer, keeping the button padding and SVG inset. */
+.wake-panel .close {
+  position: absolute;
+  right: -11.75px;
+  top: 6px;
+  padding: 8px;
+}
+.wake-panel .ideas {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.wake-panel .ideas button {
+  font-weight: 650;
+  font-size: 12px;
+  background: var(--color-wash);
+  border-color: transparent;
+  padding: 6px 11px;
+  border-radius: 20px;
+}
+.wake-panel .ideas button:hover {
+  background: var(--color-accent-soft);
+}
+@media (max-width: 1100px) {
+  .canvas[data-place="Write"][data-awake="false"] main {
+    margin-top: 76px;
+  }
+}
+@media (max-width: 760px) {
+  .canvas {
+    --room: 91vw;
+  }
+  #wake {
+    right: 4.5vw;
+    top: 64px;
+    bottom: 8px;
+  }
+  #wake[data-mode="open"] {
+    background: var(--color-bg);
+    box-shadow: 0 5vw 0 5vw var(--color-bg);
+    pointer-events: auto;
+  }
+  .canvas[data-place="Write"][data-awake="true"] > main {
+    margin-right: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #wake *,
+  .canvas[data-place="Write"] > main {
+    transition: none !important;
+    animation: none !important;
+  }
+}
