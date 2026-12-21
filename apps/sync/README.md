@@ -108,7 +108,7 @@ curl -s -o /dev/null -w '%{http_code}\n' \
 
 1. On your first computer, open Settings ▸ Sync. Under **Or set up your first computer**, enter the server's address and the token. Turn on, then Save.
 2. Click **Copy setup code**. On each other computer, paste it in Settings ▸ Sync under **Join from another computer**. Turn on, then Save.
-3. On each other computer, open File ▸ Open PR…. Under **From your other computers** it lists every file you sync; pick one and it opens as the last computer left it, uncommitted edits and all. After that it's in Open Recent, and the footer says whether it has synced.
+3. On each other computer, open File ▸ Open PR…. Under **Synced files** it lists every file you sync; pick one and it opens as the last computer left it, uncommitted edits and all. After that it's in Open Recent, and the footer says whether it has synced.
 
 The setup code holds the key to everything you sync, so keep it like a password. If you lose it and every computer, nobody can read what the server holds, though each computer keeps its own copy.
 

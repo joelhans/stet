@@ -747,7 +747,7 @@ A writing tool where AI critiques and questions but never writes.
   also go to the file's log, and Export Session… joins every machine's
   sittings (`mergeRecordings`). Each synced file is listed in one more
   sealed document, the index (`stet:files`, `indexFile`, `listSynced`), so
-  Open PR offers "From your other computers": picking one on a machine
+  Open PR offers "Synced files" (the open one marked "Open now"): picking one on a machine
   that never had it makes the working copy from what sync holds
   (`peekSynced`, `openSynced` in App), the text and PR record included.
   The footer shows Synced, Syncing or Not

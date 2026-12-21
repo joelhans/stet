@@ -147,6 +147,7 @@ export function OpenPrDialog({
   moving,
   listSynced,
   onOpenSynced,
+  openNow,
 }: {
   onOpen: (pr: PullRequest, path: string) => Promise<void>
   onClose: () => void
@@ -155,6 +156,8 @@ export function OpenPrDialog({
   /** With sync on: the files the writer's other machines sync, to open here without going through GitHub first. */
   listSynced?: (() => Promise<SyncedEntry[]>) | null
   onOpenSynced?: (entry: SyncedEntry) => Promise<void>
+  /** The synced file open now (`identityOf`), marked in the list rather than offered. */
+  openNow?: string
 }) {
   const gh = platform.commands!
   const [url, setUrl] = useState(current?.url ?? '')
@@ -253,21 +256,23 @@ export function OpenPrDialog({
     )
   return (
     <Dialog id="open-pr" title="Open from a pull request" onClose={onClose}>
-      {synced === 'loading' && <Muted>Looking for files your other computers sync…</Muted>}
-      {synced && typeof synced === 'object' && 'error' in synced && <p className="mb-3.5 leading-normal text-caution">Couldn’t list the files your other computers sync. {synced.error}</p>}
+      {synced === 'loading' && <Muted>Looking for synced files…</Muted>}
+      {synced && typeof synced === 'object' && 'error' in synced && <p className="mb-3.5 leading-normal text-caution">Couldn’t list your synced files. {synced.error}</p>}
       {Array.isArray(synced) && synced.length > 0 && (
         <div className="mb-4">
-          <p className="mb-1.5 font-semibold">From your other computers</p>
+          <p className="mb-1.5 font-semibold">Synced files</p>
           <ul className="grid gap-1">
             {synced.map((entry) => (
               <li key={entry.identity} className="min-w-0">
                 <button
                   className="flex w-full flex-col items-start rounded-xl border-0 bg-wash px-3 py-2.5 text-left hover:bg-accent-soft"
-                  disabled={busy !== null}
+                  disabled={busy !== null || entry.identity === openNow}
                   title={`${entry.pr.owner}/${entry.pr.repo}: ${entry.pr.path}`}
                   onClick={() => void pickSynced(entry)}
                 >
-                  <span className="w-full truncate font-semibold">{busy === entry.identity ? `Opening ${fileNameOf(entry.pr.path)}…` : fileNameOf(entry.pr.path)}</span>
+                  <span className="w-full truncate font-semibold">{busy === entry.identity ? `Opening ${fileNameOf(entry.pr.path)}…` : fileNameOf(entry.pr.path)}
+                    {entry.identity === openNow && <span className="ml-2 text-xs font-normal text-muted">Open now</span>}
+                  </span>
                   <span className="w-full truncate text-xs text-muted">
                     #{entry.pr.number} {entry.pr.title} · {entry.pr.owner}/{entry.pr.repo}
                   </span>

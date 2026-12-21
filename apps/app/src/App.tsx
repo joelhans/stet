@@ -97,7 +97,7 @@ import {
 } from './editor/notes.js'
 import { hereOf, passagesOf, setHere, setReading as setReadingRanges } from './editor/reading.js'
 import { replaceDoc } from './editor/reload.js'
-import { indexFile, listSynced, openSync, peekSynced, stampMessages, type OpenedSync, type SyncedEntry, type SyncedState } from './lib/sync.js'
+import { identityOf, indexFile, listSynced, openSync, peekSynced, stampMessages, type OpenedSync, type SyncedEntry, type SyncedState } from './lib/sync.js'
 import type { SyncStatus } from '@stet/sync'
 import { hasConflictMarks, merge3 } from './lib/merge.js'
 import { platform, type AppUpdate, type MenuActions } from './platform/index.js'
@@ -2790,6 +2790,7 @@ export function App() {
           onClose={() => setShowOpenPr(false)}
           listSynced={settings?.sync ? () => listSynced(settings.sync!) : null}
           onOpenSynced={openSynced}
+          openNow={prFile ? identityOf(prFile) : undefined}
         />
       )}
       {showCommit && prFile && <CommitDialog file={prFile} onCommit={commitPr} onClose={() => setShowCommit(false)} />}
