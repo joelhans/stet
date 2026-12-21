@@ -7,7 +7,7 @@
  * wrote the log, and it covers only what happened in Stet.
  */
 import { Text } from '@codemirror/state'
-import { chainStart, linkHash, splice, type Change, type CopySource, type EditEntry } from './recorder.js'
+import { applyChanges, chainStart, linkHash, splice, type Change, type CopySource, type EditEntry } from './recorder.js'
 
 /**
  * Where a stretch of the draft came from. `start`: there when recording
@@ -16,8 +16,9 @@ import { chainStart, linkHash, splice, type Change, type CopySource, type EditEn
  * model's output, or in neither. `restored`: brought back by undo or redo.
  * `disk`: the file changed outside Stet, or a branch was merged in.
  * `unlogged`: the draft changed with no edit in the log (an older
- * recording, or changes made while Stet was not recording). `other`: an edit
- * with no kind.
+ * recording, changes made while Stet was not recording, or text synced from
+ * a computer whose log is not here). `other`: an edit with no kind. Text
+ * that Stet Sync brought from another computer keeps the origin it has there.
  */
 export type Origin = 'start' | 'typed' | 'moved' | 'model' | 'outside' | 'restored' | 'disk' | 'unlogged' | 'other'
 
@@ -44,14 +45,22 @@ export interface Paste {
 
 export interface Step {
   t: number
+  /** The sitting that made it, by index in `Replay.sittings`: each computer's sitting keeps its own copy of the draft. */
+  sitting: number
   draft: number
-  /** The edit's kind (`input.type`, `input.paste`, `undo`…), `draft` for a draft's text taken whole, `unlogged` for a change no edit explains. */
+  /**
+   * The edit's kind (`input.type`, `input.paste`, `undo`…, `sync` for Stet Sync bringing in another computer's text),
+   * `draft` for a draft's text taken whole, `open` for a sitting opening on text another sitting has, `unlogged` for
+   * a change no edit explains.
+   */
   event: string
   changes: Change[]
   origin: Origin
   paste?: number
-  /** A new draft starts from this one's text. */
-  carry?: number
+  /** The text came from another sitting, which logged how it was written: its marks, character by character. */
+  spans?: Span[]
+  /** Starts from this copy of a draft (a state key): a new draft carries on from the last. */
+  carry?: string
 }
 
 export interface Chain {
@@ -68,6 +77,7 @@ export interface Chain {
 }
 
 export interface Frame {
+  sitting: number
   draft: number
   doc: Text
   spans: Span[]
@@ -138,10 +148,22 @@ export function replaceSpans(spans: Span[], from: number, to: number, n: number,
   return out
 }
 
-type State = Map<number, { doc: Text; spans: Span[] }>
+/** Each sitting's copy of each draft, by `key(sitting, draft)`. */
+type State = Map<string, { doc: Text; spans: Span[] }>
+const key = (sitting: number, draft: number) => `${sitting}:${draft}`
+
+/**
+ * A synced edit whose text no other sitting has reached waits this long, in
+ * the other sittings' time, for one to reach it: the computers' clocks may
+ * differ. After that it is marked as having no edit in the log.
+ */
+const SKEW_MS = 10 * 60_000
+/** How many of its latest copies of a draft each sitting keeps, for a synced edit that lands after the writer typed on. */
+const HISTORY = 400
 
 function apply(state: State, step: Step): number {
-  let cur = (step.carry !== undefined ? state.get(step.carry) : state.get(step.draft)) ?? { doc: Text.empty, spans: [] }
+  const here = key(step.sitting, step.draft)
+  let cur = (step.carry !== undefined ? state.get(step.carry) : state.get(here)) ?? { doc: Text.empty, spans: [] }
   let { doc, spans } = cur
   let at = 0
   for (let i = step.changes.length - 1; i >= 0; i--) {
@@ -151,8 +173,8 @@ function apply(state: State, step: Step): number {
     spans = replaceSpans(spans, from, to, insert.length, step.origin, step.paste)
     at = from + insert.length
   }
-  cur = { doc, spans }
-  state.set(step.draft, cur)
+  cur = { doc, spans: step.spans ?? spans }
+  state.set(here, cur)
   return at
 }
 
@@ -163,6 +185,14 @@ function stringsOf(value: unknown, out: string[] = []): string[] {
   else if (value && typeof value === 'object') for (const v of Object.values(value)) stringsOf(v, out)
   return out
 }
+
+/** What one sitting did, in the order it did it. */
+type Event = { t: number; n: number } & (
+  | { kind: 'draft'; draft: number; text?: string; splice?: { from: number; to: number; insert: string } }
+  | { kind: 'edit'; event: string; changes: Change[] }
+  | { kind: 'copy'; from: CopySource; text: string }
+  | { kind: 'call'; id: string; call: string; text: string }
+)
 
 export async function replay(raw: string): Promise<Replay> {
   const steps: Step[] = []
@@ -177,68 +207,23 @@ export async function replay(raw: string): Promise<Replay> {
   const deleted: string[] = []
   let calls = 0
   let keystrokes = false
-  let state: State = new Map()
-  const checkpoints: { state: State; active: number }[] = []
-  let active = 0
   /** The latest hash of each machine's chain. */
   const tips = new Set<string>()
   let offset = 0
 
-  const take = (step: Step): boolean => {
-    try {
-      if (steps.length === checkpoints.length * CHECKPOINT) checkpoints.push({ state: new Map(state), active })
-      apply(state, step)
-      steps.push(step)
-      active = step.draft
-      return true
-    } catch {
-      return false
+  // First the log as written: check the chain, and sort each line into the sitting it belongs to. A synced file's
+  // recording keeps each sitting whole, so a line belongs to the header before it.
+  const streams: Event[][] = []
+  const push = (e: Event) => {
+    if (!streams.length) {
+      sittings.push({ t: e.t, format: 1 })
+      streams.push([])
     }
+    const list = streams[streams.length - 1]!
+    const prev = list[list.length - 1]
+    // A sitting's events keep their order even where the times written disagree.
+    list.push(prev && prev.t > e.t ? { ...e, t: prev.t } : e)
   }
-
-  const modelMatch = (text: string): Paste['model'] => {
-    const p = loose(text)
-    if (!p) return undefined
-    const words = p.split(' ')
-    for (let i = outputs.length - 1; i >= 0; i--) {
-      const o = outputs[i]!
-      if (o.text.includes(p)) return { call: o.call, kind: o.kind, t: o.t, words: words.length, of: words.length }
-    }
-    const covered = new Set<number>()
-    let hit = -1
-    for (let i = 0; i + SHINGLE <= words.length; i++) {
-      const at = shingles.get(words.slice(i, i + SHINGLE).join(' '))
-      if (at === undefined) continue
-      if (hit < 0) hit = at
-      for (let j = i; j < i + SHINGLE; j++) covered.add(j)
-    }
-    if (hit < 0) return undefined
-    const o = outputs[hit]!
-    return { call: o.call, kind: o.kind, t: o.t, words: covered.size, of: words.length }
-  }
-
-  const classify = (step: number, t: number, draft: number, before: Text, text: string): number => {
-    const p = loose(text)
-    const copy = [...copies].reverse().find((c) => c.t <= t && loose(c.text) === p)
-    const here = before.toString()
-    const earlier = [...state.entries()].filter(([n]) => n !== draft).map(([, s]) => s.doc.toString())
-    const has = (s: string) => s.includes(text) || (p.length > 0 && loose(s).includes(p))
-    const within: Paste['within'] =
-      copy?.from === 'draft' || has(here) ? 'draft' : copy?.from === 'earlier' || earlier.some(has) ? 'earlier' : deleted.some(has) ? 'deleted' : undefined
-    const model = within ? undefined : modelMatch(text)
-    pastes.push({
-      step,
-      t,
-      draft,
-      text,
-      kind: within ? 'moved' : model ? 'model' : 'outside',
-      ...(copy ? { copied: copy.from } : {}),
-      ...(within ? { within } : {}),
-      ...(model ? { model } : {}),
-    })
-    return pastes.length - 1
-  }
-
   const lines = raw.split('\n')
   for (let n = 0; n < lines.length; n++) {
     const line = lines[n]!
@@ -277,88 +262,249 @@ export async function replay(raw: string): Promise<Replay> {
     }
 
     const t = typeof obj.at === 'string' ? Date.parse(obj.at) : 0
+    const at = { t, n: n + 1 }
     switch (obj.type) {
       case 'header':
         sittings.push({ t, format: Number(obj.format) || 1, ...(typeof obj.app === 'string' ? { app: obj.app } : {}) })
+        streams.push([])
         break
-      case 'draft': {
-        const draft = Number(obj.draft) || 1
-        const mine = state.get(draft)
-        let ok = true
-        if (typeof obj.text === 'string') {
-          // A draft's text whole: where recording began, the file reopened, or another draft that carries on from the one
-          // on screen (a new draft, or Reset making the text Draft 1 again).
-          const carry = draft !== active && state.has(active) ? active : undefined
-          const from = carry !== undefined ? state.get(carry) : mine
-          if (!from) ok = take({ t, draft, event: 'draft', changes: [[0, 0, obj.text]], origin: 'start' })
-          else {
-            const s = splice(from.doc.toString(), obj.text)
-            if (s.from !== s.to || s.insert || carry !== undefined)
-              ok = take({ t, draft, event: carry !== undefined ? 'draft' : 'unlogged', changes: [[s.from, s.to, s.insert]], origin: 'unlogged', ...(carry !== undefined ? { carry } : {}) })
-          }
-        } else if (obj.splice && typeof obj.splice === 'object') {
-          const s = obj.splice as { from: number; to: number; insert: string }
-          if (s.from !== s.to || s.insert) ok = take({ t, draft, event: 'unlogged', changes: [[s.from, s.to, s.insert]], origin: 'unlogged' })
-        }
-        if (!ok) bad.push(n + 1)
+      case 'draft':
+        push({
+          ...at,
+          kind: 'draft',
+          draft: Number(obj.draft) || 1,
+          ...(typeof obj.text === 'string' ? { text: obj.text } : {}),
+          ...(obj.splice && typeof obj.splice === 'object' ? { splice: obj.splice as { from: number; to: number; insert: string } } : {}),
+        })
         break
-      }
       case 'edits': {
         keystrokes = true
         const base = Number(obj.t) || t
-        for (const [dt, event, changes] of (obj.k as EditEntry[]) ?? []) {
-          const at = base + dt
-          const draft = active
-          const cur = state.get(draft)
-          if (!cur) {
-            bad.push(n + 1)
-            break
-          }
-          const kind = originOf(event)
-          const inserted = changes.map((c) => c[2]).join('')
-          const paste = kind === 'paste' && inserted ? classify(steps.length, at, draft, cur.doc, inserted) : undefined
-          for (const [from, to] of changes) if (to - from >= 2 && to <= cur.doc.length) deleted.push(cur.doc.sliceString(from, to))
-          const origin: Origin = kind === 'paste' ? (paste === undefined ? 'typed' : pastes[paste]!.kind) : kind
-          if (!take({ t: at, draft, event, changes, origin, ...(paste !== undefined ? { paste } : {}) })) {
-            if (paste !== undefined) pastes.pop()
-            bad.push(n + 1)
-            break
-          }
-        }
+        for (const [dt, event, changes] of (obj.k as EditEntry[]) ?? []) push({ t: base + dt, n: n + 1, kind: 'edit', event, changes })
         break
       }
       case 'copy':
-        if (typeof obj.text === 'string') copies.push({ t, from: obj.from as CopySource, text: obj.text })
+        if (typeof obj.text === 'string') push({ ...at, kind: 'copy', from: obj.from as CopySource, text: obj.text })
         break
       case 'call': {
         calls++
         const text = stringsOf(obj.response).map(loose).filter(Boolean).join(' \u0000 ')
-        if (!text) break
-        outputs.push({ call: String(obj.id), kind: String(obj.kind), t, text })
-        for (const part of text.split(' \u0000 ')) {
+        if (text) push({ ...at, kind: 'call', id: String(obj.id), call: String(obj.kind), text })
+        break
+      }
+    }
+  }
+
+  // Then the sittings play together, in time. Each keeps its own copy of the draft; text one brings in from another
+  // through Stet Sync takes the marks it has there.
+  const state: State = new Map()
+  const checkpoints: State[] = []
+  const active: (number | undefined)[] = sittings.map(() => undefined)
+  /** Each copy of a draft as it was lately, newest last, so synced text can be found where it was written. */
+  const history = new Map<string, { doc: Text; spans: Span[] }[]>()
+  /** The copy of each draft that changed last. */
+  const lastOf = new Map<number, string>()
+  let lastKey: string | undefined
+
+  const draftOf = (k: string) => Number(k.slice(k.indexOf(':') + 1))
+  const take = (step: Step, n: number): boolean => {
+    try {
+      if (steps.length === checkpoints.length * CHECKPOINT) checkpoints.push(new Map(state))
+      apply(state, step)
+    } catch {
+      bad.push(n)
+      return false
+    }
+    steps.push(step)
+    const k = key(step.sitting, step.draft)
+    active[step.sitting] = step.draft
+    lastOf.set(step.draft, k)
+    lastKey = k
+    const h = history.get(k) ?? []
+    h.push(state.get(k)!)
+    if (h.length > HISTORY) h.shift()
+    history.set(k, h)
+    return true
+  }
+
+  /** Another sitting's copy of the draft that reads `text`, latest first. */
+  const find = (text: string, draft: number, sitting: number) => {
+    for (const [k, h] of history) {
+      if (draftOf(k) !== draft || k.startsWith(`${sitting}:`)) continue
+      for (let i = h.length - 1; i >= 0; i--) if (h[i]!.doc.length === text.length && h[i]!.doc.toString() === text) return h[i]
+    }
+    return undefined
+  }
+
+  const modelMatch = (text: string): Paste['model'] => {
+    const p = loose(text)
+    if (!p) return undefined
+    const words = p.split(' ')
+    for (let i = outputs.length - 1; i >= 0; i--) {
+      const o = outputs[i]!
+      if (o.text.includes(p)) return { call: o.call, kind: o.kind, t: o.t, words: words.length, of: words.length }
+    }
+    const covered = new Set<number>()
+    let hit = -1
+    for (let i = 0; i + SHINGLE <= words.length; i++) {
+      const at = shingles.get(words.slice(i, i + SHINGLE).join(' '))
+      if (at === undefined) continue
+      if (hit < 0) hit = at
+      for (let j = i; j < i + SHINGLE; j++) covered.add(j)
+    }
+    if (hit < 0) return undefined
+    const o = outputs[hit]!
+    return { call: o.call, kind: o.kind, t: o.t, words: covered.size, of: words.length }
+  }
+
+  const classify = (step: number, t: number, draft: number, before: Text, text: string): number => {
+    const p = loose(text)
+    const copy = [...copies].reverse().find((c) => c.t <= t && loose(c.text) === p)
+    const here = before.toString()
+    const earlier = [...state.entries()].filter(([k]) => draftOf(k) !== draft).map(([, s]) => s.doc.toString())
+    const has = (s: string) => s.includes(text) || (p.length > 0 && loose(s).includes(p))
+    const within: Paste['within'] =
+      copy?.from === 'draft' || has(here) ? 'draft' : copy?.from === 'earlier' || earlier.some(has) ? 'earlier' : deleted.some(has) ? 'deleted' : undefined
+    const model = within ? undefined : modelMatch(text)
+    pastes.push({
+      step,
+      t,
+      draft,
+      text,
+      kind: within ? 'moved' : model ? 'model' : 'outside',
+      ...(copy ? { copied: copy.from } : {}),
+      ...(within ? { within } : {}),
+      ...(model ? { model } : {}),
+    })
+    return pastes.length - 1
+  }
+
+  /** Plays one event of a sitting. Returns the text it waits for when it is a synced edit no other sitting has reached yet. */
+  const run = (si: number, e: Event, force: boolean): string | undefined => {
+    const { t, n } = e
+    switch (e.kind) {
+      case 'copy':
+        copies.push({ t, from: e.from, text: e.text })
+        return
+      case 'call': {
+        outputs.push({ call: e.id, kind: e.call, t, text: e.text })
+        for (const part of e.text.split(' \u0000 ')) {
           const words = part.split(' ')
           for (let i = 0; i + SHINGLE <= words.length; i++) shingles.set(words.slice(i, i + SHINGLE).join(' '), outputs.length - 1)
         }
-        break
+        return
       }
+      case 'draft': {
+        const { draft } = e
+        const was = active[si]
+        if (e.text !== undefined) {
+          const text = e.text
+          if (was === undefined) {
+            // The sitting opens: on text another sitting has (the file reopened, or synced from another computer), it
+            // carries that text's marks; otherwise on text no edit explains, or text there when recording began.
+            const found = find(text, draft, -1)
+            if (found) {
+              take({ t, sitting: si, draft, event: 'open', changes: [[0, 0, text]], origin: 'unlogged', spans: found.spans }, n)
+              return
+            }
+            const carry = lastOf.get(draft) ?? lastKey
+            if (!carry) {
+              take({ t, sitting: si, draft, event: 'draft', changes: [[0, 0, text]], origin: 'start' }, n)
+              return
+            }
+            const s = splice(state.get(carry)!.doc.toString(), text)
+            take({ t, sitting: si, draft, event: 'unlogged', changes: [[s.from, s.to, s.insert]], origin: 'unlogged', carry }, n)
+            return
+          }
+          // Another draft carries on from the one on screen (a new draft, or Reset making the text Draft 1 again).
+          const carry = draft !== was ? key(si, was) : undefined
+          const s = splice(state.get(carry ?? key(si, draft))!.doc.toString(), text)
+          if (s.from !== s.to || s.insert || carry !== undefined)
+            take({ t, sitting: si, draft, event: carry !== undefined ? 'draft' : 'unlogged', changes: [[s.from, s.to, s.insert]], origin: 'unlogged', ...(carry !== undefined ? { carry } : {}) }, n)
+          return
+        }
+        if (e.splice && (e.splice.from !== e.splice.to || e.splice.insert)) {
+          if (!state.has(key(si, draft))) bad.push(n)
+          else take({ t, sitting: si, draft, event: 'unlogged', changes: [[e.splice.from, e.splice.to, e.splice.insert]], origin: 'unlogged' }, n)
+        }
+        return
+      }
+      case 'edit': {
+        const draft = active[si]
+        const cur = draft === undefined ? undefined : state.get(key(si, draft))
+        if (draft === undefined || !cur) {
+          bad.push(n)
+          return
+        }
+        const { event, changes } = e
+        if (event === 'sync') {
+          if (changes.some(([from, to]) => from > to || to > cur.doc.length)) {
+            bad.push(n)
+            return
+          }
+          const text = applyChanges(cur.doc.toString(), changes)
+          const found = find(text, draft, si)
+          if (found) take({ t, sitting: si, draft, event, changes, origin: 'unlogged', spans: found.spans }, n)
+          else if (force) take({ t, sitting: si, draft, event, changes, origin: 'unlogged' }, n)
+          else return text
+          return
+        }
+        const kind = originOf(event)
+        const inserted = changes.map((c) => c[2]).join('')
+        const paste = kind === 'paste' && inserted ? classify(steps.length, t, draft, cur.doc, inserted) : undefined
+        for (const [from, to] of changes) if (to - from >= 2 && to <= cur.doc.length) deleted.push(cur.doc.sliceString(from, to))
+        const origin: Origin = kind === 'paste' ? (paste === undefined ? 'typed' : pastes[paste]!.kind) : kind
+        if (!take({ t, sitting: si, draft, event, changes, origin, ...(paste !== undefined ? { paste } : {}) }, n) && paste !== undefined) pastes.pop()
+        return
+      }
+    }
+  }
+
+  const pos = streams.map(() => 0)
+  const next = (s: number) => streams[s]![pos[s]!]
+  /** Sittings held at a synced edit, and the text it brings. */
+  const waiting = new Map<number, string>()
+  for (;;) {
+    let pick = -1
+    for (let s = 0; s < streams.length; s++) if (next(s) && !waiting.has(s) && (pick < 0 || next(s)!.t < next(pick)!.t)) pick = s
+    // A wait runs out once the others have gone well past it, or have nothing left.
+    let late = -1
+    for (const s of waiting.keys()) if ((pick < 0 || next(pick)!.t > next(s)!.t + SKEW_MS) && (late < 0 || next(s)!.t < next(late)!.t)) late = s
+    if (late >= 0) {
+      waiting.delete(late)
+      run(late, next(late)!, true)
+      pos[late]!++
+      continue
+    }
+    if (pick < 0) break
+    const before = steps.length
+    const wait = run(pick, next(pick)!, false)
+    if (wait !== undefined) {
+      waiting.set(pick, wait)
+      continue
+    }
+    pos[pick]!++
+    if (waiting.size && steps.length > before) {
+      const now = state.get(key(pick, active[pick]!))!.doc
+      for (const [s, text] of waiting) if (now.length === text.length && now.toString() === text) waiting.delete(s)
     }
   }
 
   const frame = (i: number): Frame | null => {
     if (i < 0 || !steps.length) return null
     i = Math.min(i, steps.length - 1)
-    const c = checkpoints[Math.floor(i / CHECKPOINT)]!
-    const s: State = new Map(c.state)
+    const c = Math.floor(i / CHECKPOINT)
+    const s: State = new Map(checkpoints[c]!)
     let at = 0
-    for (let j = Math.floor(i / CHECKPOINT) * CHECKPOINT; j <= i; j++) at = apply(s, steps[j]!)
+    for (let j = c * CHECKPOINT; j <= i; j++) at = apply(s, steps[j]!)
     const step = steps[i]!
-    const d = s.get(step.draft)!
-    return { draft: step.draft, doc: d.doc, spans: d.spans, t: step.t, at }
+    const d = s.get(key(step.sitting, step.draft))!
+    return { sitting: step.sitting, draft: step.draft, doc: d.doc, spans: d.spans, t: step.t, at }
   }
 
   chain.heads = chain.broken === null ? [...tips] : []
   const last = steps[steps.length - 1]
-  const end = last && state.get(active)
+  const end = last && state.get(key(last.sitting, last.draft))
   return {
     steps,
     pastes,
@@ -368,7 +514,7 @@ export async function replay(raw: string): Promise<Replay> {
     sittings,
     chain,
     bad,
-    final: last && end ? { draft: active, doc: end.doc, spans: end.spans, t: last.t, at: 0 } : null,
+    final: last && end ? { sitting: last.sitting, draft: last.draft, doc: end.doc, spans: end.spans, t: last.t, at: 0 } : null,
     frame,
   }
 }

@@ -577,8 +577,14 @@ A writing tool where AI critiques and questions but never writes.
   cut anywhere in Stet (`copy` lines), and what the writer and Stet did
   (`writer`, `stet` lines), one JSON object per line under `recordings/` in
   the app's data folder, each carrying `h`, a SHA-256 over the line and the
-  `h` before it (`RECORDING_FORMAT` 2; format 1 recordings still replay,
-  and new lines chain on from them). A reset keeps it. File ▸ Export
+  `h` before it (`RECORDING_FORMAT` 3; format 1 recordings still replay,
+  and new lines chain on from them). Text Stet Sync brings in from another
+  computer is a `sync` edit (`replaceDoc`'s `from`, the `fromDisk`
+  annotation); a synced file's recording joins each computer's sittings,
+  and replay plays every sitting's own copy of the draft together in time,
+  giving synced text the marks it has in the log that produced it (matched
+  by text, so the computers' clocks may disagree) and following each
+  computer's hash chain on its own. A reset keeps it. File ▸ Export
   Session… writes it out as `<name>.stet-session.jsonl` with the session
   and brief as they stand on the last line (outside the chain). It exists
   to replay real sessions against changed prompts, and as a provenance log:

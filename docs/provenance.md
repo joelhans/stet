@@ -18,7 +18,7 @@ where it came from:
 | Wash | Pasted from the writer's own text |
 | Caution tint | Pasted, matching nothing in the session |
 | Warn tint | Pasted, matching a model's output |
-| Dotted underline | Changed outside Stet or on another computer, by Stet itself (a blank new draft), or with no edit in the log |
+| Dotted underline | Changed outside Stet, by Stet itself (a blank new draft), or with no edit in the log (including text synced from a computer that was not recording) |
 
 Each paste is checked in this order:
 
@@ -62,21 +62,26 @@ sitting by sitting, so replay follows each chain on its own: a line must
 follow the latest line of one of them, and a header may begin a new one.
 Each computer's chain ends in its own latest hash; publish each.
 
-Sittings on two computers at once are joined one after the other, so the
-edits of the later one may not fit the draft as replay rebuilds it; those
-lines are reported as not fitting. Edits that arrive from another computer
-are logged on this one as changes outside Stet.
+## Writing on more than one computer
 
-On its own the chain proves nothing against the writer, who could write a
-whole consistent log. What it adds: once the latest hash is published
-somewhere the writer does not control (a post, a commit pushed to a public
-host, a message to someone), no line up to it can change without the chain
-breaking. Publishing the hash at intervals while writing shows the log
-grew over time rather than all at once.
+Each computer's sitting keeps its own copy of the draft, and replay plays
+the sittings together in time. When Stet Sync brings another computer's
+text in (a `sync` edit), replay looks for that exact text among what the
+other sittings' logs have rebuilt, and the synced characters keep the marks
+they have there: words typed on the Mac and synced to the laptop still read
+as typed. A sitting that opens on text another sitting has does the same.
+The match is on the text itself, so it holds when the computers' clocks
+disagree: a synced edit waits, up to ten minutes of the other sittings'
+time, for another sitting to reach its text.
+
+Synced text that no log produced, such as text from a computer that was not
+recording, is marked as changed with no edit in the log. Both windows can
+stay open, and you can type on either; the only gap is a computer that
+does not record.
 
 ## The format
 
-One JSON object per line, each with `type` and `at` (ISO time). Format 2
+One JSON object per line, each with `type` and `at` (ISO time). Format 3
 (`RECORDING_FORMAT` in `apps/app/src/lib/recorder.ts`):
 
 - `header`: a new sitting. `format`, `run`, `file`, `app`, `provider`, `model`.
@@ -89,7 +94,8 @@ One JSON object per line, each with `type` and `at` (ISO time). Format 2
   coordinates before that edit. The events are CodeMirror's
   (`input.type`, `input.paste`, `input.drop`, `delete.backward`,
   `delete.cut`, `move.drop`, `undo`, `redo`…), plus `disk` for the file
-  changing outside Stet and `other` for an edit with none.
+  changing outside Stet, `sync` (format 3) for Stet Sync bringing in
+  another computer's text, and `other` for an edit with none.
 - `copy`: `from` (`draft`, `earlier`, `stet`) and the copied `text`.
 - `call`: a model call or lookup, with its `request` and raw `response`.
 - `writer`, `stet`: what the writer and Stet did.

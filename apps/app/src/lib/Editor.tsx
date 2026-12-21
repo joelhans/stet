@@ -6,7 +6,7 @@ import { syntax } from '../editor/syntax.js'
 import { draftProse, liveMarkdown, setLiveMarkdown } from '../editor/liveMarkdown.js'
 import { notesExtension, notesField, type NotesState } from '../editor/notes.js'
 import { readingExtension } from '../editor/reading.js'
-import { fromDisk, prBase, prBaseHistory } from '../editor/reload.js'
+import { fromDisk, prBase, prBaseHistory, type Outside } from '../editor/reload.js'
 import type { PrFile } from './github.js'
 import { foldPreamble, preambleExtension } from '../editor/preamble.js'
 import { findExtension } from '../editor/find.js'
@@ -22,8 +22,8 @@ export interface EditorProps {
   onReady: (view: EditorView) => void
   /** The writer changed the document. Not called for a reload from disk (see `replaceDoc`). */
   onDocChange: () => void
-  /** Every transaction that changed the document, a reload from disk included (`fromDisk`), for the session recording. */
-  onEdit: (tr: Transaction, fromDisk: boolean) => void
+  /** Every transaction that changed the document, for the session recording, with where it came from when the writer did not type it. */
+  onEdit: (tr: Transaction, from: Outside | undefined) => void
   onNotesChange: (state: NotesState) => void
   /** A margin pin was clicked; it carries every note that starts on its line. */
   onPinClick: (noteIds: string[]) => void
@@ -73,7 +73,7 @@ export function Editor(props: EditorProps) {
           contextMenuExtension(() => latest.current.onAsk),
           spellcheck,
           EditorView.updateListener.of((update) => {
-            for (const tr of update.transactions) if (tr.docChanged) latest.current.onEdit(tr, tr.annotation(fromDisk) === true)
+            for (const tr of update.transactions) if (tr.docChanged) latest.current.onEdit(tr, tr.annotation(fromDisk))
             // Before onDocChange, so it weighs the text against the base that goes with it.
             for (const tr of update.transactions)
               if (!tr.annotation(fromDisk)) for (const e of tr.effects) if (e.is(prBase)) latest.current.onPrBase(e.value.after)

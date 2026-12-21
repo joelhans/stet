@@ -4,6 +4,7 @@ import { recordingClient } from '@stet/ai'
 import type { FileSystem } from '../platform/index.js'
 import { createRecorder, type Recorder } from './recorder.js'
 import { mergeRecordings } from './sync.js'
+import { minimalChange } from '../editor/reload.js'
 import { replay, totals } from './replay.js'
 
 vi.mock('../platform/index.js', () => ({ platform: { store: new Map<string, string>() } }))
@@ -29,11 +30,11 @@ async function session() {
   let now = Date.parse('2026-12-01T10:00:00Z')
   let state = EditorState.create({ doc: 'Notes.' })
   const rec = createRecorder(fs, { doc: () => ({ text: state.doc.toString(), draft: 1 }), where: () => ({ depth: 'shape', pass: 'p1' }), header: () => ({ app: '1.0.0' }) }, () => now)
-  const edit = (spec: TransactionSpec, disk = false) => {
+  const edit = (spec: TransactionSpec, from?: 'disk') => {
     now += 150
     const tr = state.update(spec)
     state = tr.state
-    rec.edit(tr, disk)
+    rec.edit(tr, from)
   }
   const type = (text: string) => {
     for (const ch of text) edit({ changes: { from: state.doc.length, insert: ch }, userEvent: 'input.type' })
@@ -58,7 +59,7 @@ async function session() {
   paste(' A sentence from')
   // Undo brings the last paste out again; the file changes on disk.
   edit({ changes: { from: state.doc.length - ' A sentence from'.length, to: state.doc.length }, userEvent: 'undo' })
-  edit({ changes: { from: 0, to: 0, insert: '# Why\n\n' } }, true)
+  edit({ changes: { from: 0, to: 0, insert: '# Why\n\n' } }, 'disk')
   // A paste where only an eight-word run is the model's.
   paste(' Honestly, the moment you stopped trusting autocomplete to finish your thoughts.')
   await rec.flush()
@@ -173,45 +174,76 @@ describe('replay', () => {
     expect(r.chain.broken).toBeNull()
   })
 
-  it('checks each machine chain in the merged recording of a synced file, and still catches a changed line', async () => {
-    let state = EditorState.create({ doc: 'Start.' })
+  it('credits synced text to the computer it was typed on, with the file open on both and their clocks apart', async () => {
     let now = Date.parse('2026-12-19T09:00:00Z')
-    const machine = (m: string) => {
+    const machine = (m: string, skew: number) => {
       const sent: string[] = []
-      const rec = createRecorder(memoryFs(), { doc: () => ({ text: state.doc.toString(), draft: 1 }), where: () => ({ depth: 'shape', pass: 'p1' }), header: () => ({}), mirror: (line) => sent.push(line) }, () => now)
-      return { rec, chunk: () => JSON.stringify({ m, lines: sent.join('') }) }
+      const box = { state: EditorState.create({ doc: 'Start.' }) }
+      const rec = createRecorder(
+        memoryFs(),
+        { doc: () => ({ text: box.state.doc.toString(), draft: 1 }), where: () => ({ depth: 'shape', pass: 'p1' }), header: () => ({}), mirror: (line) => sent.push(line) },
+        () => now + skew,
+      )
+      return { box, rec, chunk: () => JSON.stringify({ m, lines: sent.join('') }) }
     }
-    const type = (rec: Recorder, text: string) => {
+    type Machine = ReturnType<typeof machine>
+    const type = (x: Machine, text: string) => {
       for (const ch of text) {
         now += 100
-        const tr = state.update({ changes: { from: state.doc.length, insert: ch }, userEvent: 'input.type' })
-        state = tr.state
-        rec.edit(tr)
+        const tr = x.box.state.update({ changes: { from: x.box.state.doc.length, insert: ch }, userEvent: 'input.type' })
+        x.box.state = tr.state
+        x.rec.edit(tr)
       }
     }
-    // The Mac writes in the morning, the laptop picks up the synced text after lunch.
-    const mac = machine('mac')
+    // Stet Sync brings in another computer's text the way the app does: the one change that turns this text into that.
+    const sync = (x: Machine, text: string) => {
+      now += 800
+      const tr = x.box.state.update({ changes: minimalChange(x.box.state.doc.toString(), text) })
+      x.box.state = tr.state
+      x.rec.edit(tr, 'sync')
+    }
+    const mac = machine('mac', 0)
+    // The laptop's clock runs half a minute slow, so its log says it took in the Mac's words before the Mac typed them.
+    const laptop = machine('laptop', -30_000)
     mac.rec.open('/home/j/why.md', true)
     mac.rec.draft()
-    type(mac.rec, ' Morning.')
-    await mac.rec.flush()
-    now += 3 * 3600_000
-    const laptop = machine('laptop')
+    now += 1000
     laptop.rec.open('/home/j/why.md', true)
     laptop.rec.draft()
-    type(laptop.rec, ' Afternoon.')
+
+    // Morning on the Mac, with the laptop open: the first sync lands after the writer typed on.
+    type(mac, ' Morning.')
+    const morning = mac.box.state.doc.toString()
+    type(mac, ' Also')
+    sync(laptop, morning)
+    sync(laptop, mac.box.state.doc.toString())
+    // A break, then the afternoon on the laptop, with the Mac still open.
+    now += 5 * 60_000
+    type(laptop, ' Afternoon.')
+    sync(mac, laptop.box.state.doc.toString())
+    // Text from a computer that was not recording has no log to vouch for it.
+    sync(mac, mac.box.state.doc.toString() + ' Night.')
+    await mac.rec.flush()
     await laptop.rec.flush()
 
-    const merged = mergeRecordings([laptop.chunk(), mac.chunk()])!
+    const merged = mergeRecordings([mac.chunk(), laptop.chunk()])!
     const r = await replay(merged)
     expect(r.bad).toEqual([])
     expect(r.chain).toMatchObject({ broken: null, unchained: 0, linked: merged.trim().split('\n').length })
     expect(r.chain.heads).toHaveLength(2)
-    expect(r.final!.doc.toString()).toBe('Start. Morning. Afternoon.')
-    expect(totals(r.final!.spans)).toEqual({ start: 6, typed: ' Morning. Afternoon.'.length })
+    expect(r.final!.doc.toString()).toBe('Start. Morning. Also Afternoon. Night.')
+    expect(totals(r.final!.spans)).toEqual({ start: 6, typed: ' Morning. Also Afternoon.'.length, unlogged: ' Night.'.length })
+    // The laptop's copy, just before the afternoon, already credits the Mac's typing.
+    // Its slow clock puts the laptop's sitting first; it is the one that took in the Mac's morning.
+    const lap = r.steps.find((s) => s.event === 'sync' && s.changes.some((c) => c[2].includes('Morning')))!.sitting
+    const typing = r.steps.findIndex((s) => s.sitting === lap && s.event === 'input.type')
+    const before = r.steps.slice(0, typing).map((s) => s.sitting).lastIndexOf(lap)
+    expect(r.steps[before]!.event).toBe('sync')
+    expect(totals(r.frame(before)!.spans)).toEqual({ start: 6, typed: ' Morning. Also'.length })
 
+    // Retyping the Mac's morning as something else breaks the Mac's chain there.
     const lines = merged.trim().split('\n')
-    const at = lines.findIndex((l) => l.includes('"type":"edits"'))
+    const at = lines.findIndex((l) => l.includes('"M"'))
     lines[at] = lines[at]!.replace('"M"', '"W"')
     expect((await replay(lines.join('\n') + '\n')).chain.broken).toBe(at + 1)
   })

@@ -6,8 +6,11 @@ import type { Note } from '@stet/core'
 import { notesField, setNotes } from './notes.js'
 import { reanchor } from '../lib/sessionStore.js'
 
-/** Marks a transaction that brings the editor up to date with the file on disk, as opposed to the writer typing. */
-export const fromDisk = Annotation.define<boolean>()
+/** Where the change came from: the file on disk, or Stet Sync bringing in what another computer did, as opposed to the writer typing. */
+export type Outside = 'disk' | 'sync'
+
+/** Marks a transaction that brings the editor up to date with the file on disk or another computer, as opposed to the writer typing. */
+export const fromDisk = Annotation.define<Outside>()
 
 /**
  * The PR's branch version the working copy counts from changed along with the
@@ -27,14 +30,14 @@ export const prBaseHistory = invertedEffects.of((tr) =>
  * are re-anchored to the new text rather than mapped through the change: a
  * note whose quote is gone goes stale, as it would on reopening the file.
  */
-export function replaceDoc(view: EditorView, text: string, base?: { before: PrFile; after: PrFile }): void {
+export function replaceDoc(view: EditorView, text: string, base?: { before: PrFile; after: PrFile }, from: Outside = 'disk'): void {
   const doc = view.state.doc.toString()
   if (doc === text) return
   const notes: Note[] = view.state.field(notesField).notes
   view.dispatch({
     changes: minimalChange(doc, text),
     effects: base ? [setNotes.of(reanchor(text, notes)), prBase.of(base)] : setNotes.of(reanchor(text, notes)),
-    annotations: fromDisk.of(true),
+    annotations: fromDisk.of(from),
   })
 }
 

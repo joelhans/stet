@@ -19,8 +19,8 @@ const ORIGINS: Record<Origin, { label: string; mark: string }> = {
   restored: { label: 'Brought back by undo or redo', mark: '' },
   outside: { label: 'Pasted, matching nothing in the session', mark: 'bg-caution/20' },
   model: { label: 'Pasted, matching a model’s output', mark: 'bg-warn/25' },
-  disk: { label: 'Changed outside Stet or on another computer', mark: 'underline decoration-dotted decoration-line-strong' },
-  unlogged: { label: 'Changed with no edit in the log', mark: 'underline decoration-dotted decoration-line-strong' },
+  disk: { label: 'Changed outside Stet', mark: 'underline decoration-dotted decoration-line-strong' },
+  unlogged: { label: 'Changed with no edit in the log, or synced from a computer not recording', mark: 'underline decoration-dotted decoration-line-strong' },
   other: { label: 'Changed by Stet', mark: 'underline decoration-dotted decoration-line-strong' },
 }
 const ORDER: Origin[] = ['typed', 'restored', 'start', 'moved', 'outside', 'model', 'disk', 'unlogged', 'other']
@@ -223,6 +223,8 @@ function eventLabel(event: string): string {
   if (event.startsWith('move')) return 'moving text'
   if (event === 'draft') return 'new draft'
   if (event === 'disk') return 'changed on disk'
+  if (event === 'sync') return 'synced from another computer'
+  if (event === 'open') return 'opened'
   if (event === 'unlogged') return 'not in the log'
   return event
 }
@@ -295,6 +297,10 @@ function Summary({ r }: { r: Replay }) {
           <p className="m-0">
             It covers only what happened in Stet. Text written in another app and pasted in shows as a paste; words read somewhere else and typed out by hand look
             like typing.
+          </p>
+          <p className="m-0">
+            On a file kept in Stet Sync, text that came from another computer keeps the marks it has in that computer’s log, if that computer was recording too;
+            otherwise it shows as changed with no edit in the log.
           </p>
           <p className="m-0">
             Stet never puts a model’s words into the draft. A paste is checked against everything the models returned in this session, the draft’s own text, and

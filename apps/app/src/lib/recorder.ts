@@ -23,8 +23,9 @@ import { platform, type FileSystem } from '../platform/index.js'
  * 2: adds `edits` (every change to the draft) and `copy` lines, a `draft` line
  *    with neither text nor splice (the edits already brought the draft there),
  *    and the hash chain (`h`).
+ * 3: an edit may be `sync`: Stet Sync bringing in what another computer did.
  */
-export const RECORDING_FORMAT = 2
+export const RECORDING_FORMAT = 3
 
 /** One replacement in a transaction, in the document's coordinates before it: `[from, to, insert]`. */
 export type Change = [number, number, string]
@@ -96,10 +97,10 @@ export function applyChanges(text: string, changes: Change[]): string {
 }
 
 /** What a transaction writes into the log: its kind and its changes. */
-export function editOf(tr: Transaction, fromDisk: boolean): { event: string; changes: Change[] } {
+export function editOf(tr: Transaction, from?: 'disk' | 'sync'): { event: string; changes: Change[] } {
   const changes: Change[] = []
   tr.changes.iterChanges((from, to, _fromB, _toB, inserted) => changes.push([from, to, inserted.toString()]))
-  return { event: fromDisk ? 'disk' : (tr.annotation(Transaction.userEvent) ?? 'other'), changes }
+  return { event: from ?? tr.annotation(Transaction.userEvent) ?? 'other', changes }
 }
 
 /**
@@ -161,8 +162,8 @@ export interface Recorder {
   readonly on: boolean
   /** Notes the draft as it is now, or as `text` when the editor does not hold it yet (on open, on save, before a call); returns the snapshot's id. */
   draft(text?: string): string | undefined
-  /** Every change to the working draft, keystroke by keystroke; `fromDisk` for one that brings in the file as it is on disk. */
-  edit(tr: Transaction, fromDisk?: boolean): void
+  /** Every change to the working draft, keystroke by keystroke; `from` for one that brings in the file as it is on disk (`disk`) or as another computer left it (`sync`). */
+  edit(tr: Transaction, from?: 'disk' | 'sync'): void
   /** The writer copied (or cut) `text` in Stet, from `from`. */
   copy(from: CopySource, text: string): void
   writer(action: string, details?: Record<string, unknown>): void
@@ -258,12 +259,12 @@ export function createRecorder(files: FileSystem | null, ctx: RecorderContext, c
       last = { text: () => now.text, length: now.text.length, draft: now.draft, id: named }
       return named
     },
-    edit(tr, fromDisk = false) {
+    edit(tr, from) {
       if (!path || !tr.docChanged) return
       const draft = ctx.doc().draft
       // The log catches up first when it does not hold the text this edit starts from (a new draft, a remounted editor).
       if (!last || last.draft !== draft || last.length !== tr.startState.doc.length) rec.draft(tr.startState.doc.toString())
-      const { event, changes } = editOf(tr, fromDisk)
+      const { event, changes } = editOf(tr, from)
       const t = clock()
       batch ??= { t, k: [], to: path, timer: setTimeout(flushEdits, BATCH_MS) }
       batch.k.push([t - batch.t, event, changes])

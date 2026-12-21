@@ -456,7 +456,7 @@ export function App() {
     if (syncTimer.current) clearTimeout(syncTimer.current)
     syncTimer.current = null
     try {
-      if (text !== null && text !== v.state.doc.toString()) replaceDoc(v, text)
+      if (text !== null && text !== v.state.doc.toString()) replaceDoc(v, text, undefined, 'sync')
       if (text !== null) await writeWorkingCopy(text)
       setDirty(false)
       if (state.pr && JSON.stringify(state.pr) !== JSON.stringify(latest.current.prFile)) {
@@ -2701,7 +2701,7 @@ export function App() {
                 touchPoint()
                 checkMoved()
               }}
-              onEdit={(tr, disk) => rec.edit(tr, disk)}
+              onEdit={(tr, from) => rec.edit(tr, from)}
               onPrBase={onPrBase}
               onWords={(all, selected) => setWords((w) => (w.all === all && w.selected === selected ? w : { all, selected }))}
               onNotesChange={setNotesState}
