@@ -70,6 +70,7 @@ export function flatten(s: SyncedState): Entities {
   for (const [key, thread] of Object.entries(stampMessages(session.discussions))) for (const m of thread) e[`msg/${key}/${m.id}`] = json(m)
   for (const d of session.drafts) e[`draft/${d.n}`] = json(d)
   e['field/depth'] = json(session.depth)
+  if (session.cardOpen !== undefined) e['field/cardOpen'] = json(session.cardOpen)
   e['field/activePass'] = json(session.activePass)
   e['field/read'] = json(session.read)
   e['field/draft'] = json(session.draft)
@@ -126,6 +127,7 @@ export function unflatten(e: Entities): SyncedState {
             .map((p) => ({ ...p, points: ordered(points.get(p.id) ?? new Map(), parse(`order/${p.id}`)) })),
           drafts: drafts.filter(Boolean).sort((a, b) => a.n - b.n),
           depth: parse('field/depth') ?? 'shape',
+          ...(e['field/cardOpen'] !== undefined ? { cardOpen: parse<boolean>('field/cardOpen') } : {}),
           activePass: parse('field/activePass') ?? '',
           read: parse('field/read') ?? {},
           draft: parse('field/draft') ?? 1,

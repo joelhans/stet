@@ -51,7 +51,7 @@ function session(over: Partial<Session> = {}): Session {
 
 describe('flatten and unflatten', () => {
   it('give back the session, with notes and points in their order', () => {
-    const s = session()
+    const s = session({ cardOpen: true })
     expect(unflatten(flatten({ session: s, brief: null, pr: null, record: true }))).toEqual({ session: s, brief: null, pr: null, record: true })
   })
 
