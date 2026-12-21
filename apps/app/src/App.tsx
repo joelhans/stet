@@ -67,6 +67,7 @@ import { ModelNotice } from './lib/ModelNotice.js'
 import { SettingsPage } from './lib/SettingsPage.js'
 import { ReplayPage } from './lib/ReplayPage.js'
 import { Welcome } from './lib/Welcome.js'
+import { WriteChorus } from './lib/WriteChorus.js'
 import { isSample, SAMPLE_BRIEF, SAMPLE_NAME, SAMPLE_TEXT, samplePath } from './lib/sample.js'
 import { startCritiqueLoop, type CritiqueLoop, type CritiqueStatus } from './lib/critique.js'
 import { draftFontFamily, lineWidthCh, loadSettings, readGuide, saveSettings, type Settings } from './lib/settings.js'
@@ -256,6 +257,13 @@ export function App() {
   const [briefOpen, setBriefOpen] = useState(false)
   /** The Shape card is out (it shows only at Shape), and which face it shows: the letter, or the point the pass is on. */
   const [cardOpen, setCardOpen] = useState(false)
+  const [awake, setAwake] = useState(false)
+  useEffect(() => setAwake(false), [cardOpen, editorKey, drafting.draft])
+  function toggleChorus() {
+    if (cardOpen || showWelcome || showSettings || showOpenPr || showCommit || leaving) return
+    if (awake) view.current?.focus()
+    setAwake(!awake)
+  }
   const [cardFace, setCardFace] = useState<CardFace>('letter')
   const planning = cardFace === 'talk' || cardFace === 'plan'
   const place: Place = !cardOpen ? 'Write' : briefOpen || depth === 'shape' ? 'Shape' : 'Line'
@@ -318,8 +326,8 @@ export function App() {
   // The critique loop and async conversation turns read through this ref so they
   // always see the current render's values, never a stale closure.
   const notes = notesState.notes
-  const latest = useRef({ critic, modelCritic, brief, hasBrief, client, fileName, file, settings, discussions, notes, dirty, depth, passes, activePass, prFile, read, drafting, briefOpen })
-  latest.current = { critic, modelCritic, brief, hasBrief, client, fileName, file, settings, discussions, notes, dirty, depth, passes, activePass, prFile, read, drafting, briefOpen }
+  const latest = useRef({ critic, modelCritic, brief, hasBrief, client, fileName, file, settings, discussions, notes, dirty, depth, cardOpen, passes, activePass, prFile, read, drafting, briefOpen })
+  latest.current = { critic, modelCritic, brief, hasBrief, client, fileName, file, settings, discussions, notes, dirty, depth, cardOpen, passes, activePass, prFile, read, drafting, briefOpen }
 
   async function checkProgram(s: Settings): Promise<void> {
     const program = providerPreset(s.provider).program
@@ -397,7 +405,7 @@ export function App() {
       replaceDoc(v, text)
       setOnDisk(null)
       syncUncommitted()
-      loop.current?.touch()
+      if (latest.current.cardOpen) loop.current?.touch()
     }
   }
   useEffect(() => {
@@ -432,7 +440,7 @@ export function App() {
     setDirty(false)
     setOnDisk(null)
     syncUncommitted()
-    loop.current?.touch()
+    if (latest.current.cardOpen) loop.current?.touch()
   }
 
   function syncUncommitted() {
@@ -468,7 +476,6 @@ export function App() {
       await savePrFile(local, { url, number, title, owner, repo, branch, path, sha: remote.sha, base: remote.text })
     }
     if (!(await openPath(local))) throw new Error(`Could not open the working copy at ${local}.`)
-    if (prFile && !cardOpen) setCardOpen(false)
     setShowOpenPr(false)
     if (showWelcome) closeWelcome()
   }
@@ -545,7 +552,6 @@ export function App() {
     const draft = v.state.doc.toString()
     await show(fileNameOf(to), to, draft)
     if (draft !== text) setDirty(true)
-    if (!cardOpen) setCardOpen(false)
   }
 
   /**
@@ -568,7 +574,7 @@ export function App() {
     setPrNewer(null)
     setPrMerged({ conflicts: merged.conflicts })
     syncUncommitted()
-    if (changed) loop.current?.touch()
+    if (changed && latest.current.cardOpen) loop.current?.touch()
   }
 
   /** Replace the working copy with the branch's version, dropping edits here. */
@@ -588,7 +594,7 @@ export function App() {
     setUncommitted(false)
     setPrNewer(null)
     setPrMerged(null)
-    loop.current?.touch()
+    if (latest.current.cardOpen) loop.current?.touch()
   }
 
   /**
@@ -644,11 +650,6 @@ export function App() {
     syncUncommitted()
     return done.commitUrl
   }
-
-  // First critique once settings are in; the loop exists as soon as the editor mounted.
-  useEffect(() => {
-    if (booted) void loop.current?.runNow()
-  }, [booted])
 
   const onReady = useCallback((v: EditorView) => {
     view.current = v
@@ -741,8 +742,13 @@ export function App() {
     sessionLoaded.current = true
     movedRef.current = false
     checkMoved()
-    if (latest.current.settings) void loop.current.runNow()
+    if (latest.current.cardOpen) void loop.current.runNow()
   }, [])
+
+  function currentSession() {
+    const { notes, discussions, depth, cardOpen, passes, activePass, read, drafting } = latest.current
+    return { notes, discussions, depth, cardOpen, passes, activePass, read, ...drafting }
+  }
 
   // Notes, dismissals and conversations are written a moment after they change,
   // so a critic run or a reply survives closing the app.
@@ -750,20 +756,19 @@ export function App() {
     // An unsaved document has no file to keep notes for.
     if (!sessionLoaded.current || fileHandle.current === null) return
     if (sessionSave.current) clearTimeout(sessionSave.current)
+    const session = currentSession()
     sessionSave.current = setTimeout(() => {
       sessionSave.current = null
-      void saveSession(file, { notes: notesState.notes, discussions, depth, passes, activePass, read, ...drafting })
+      void saveSession(file, session)
     }, 500)
-  }, [notesState.notes, discussions, depth, passes, activePass, read, drafting, file])
+  }, [notesState.notes, discussions, depth, cardOpen, passes, activePass, read, drafting, file])
 
-  /** Write a pending session now, before another file replaces it. */
   /** Write a pending session now; resolves once it is stored. */
   function flushSession(): Promise<void> | undefined {
     if (!sessionSave.current) return
     clearTimeout(sessionSave.current)
     sessionSave.current = null
-    const { file: key, notes, discussions: talks, depth: d, passes: all, activePass: on, read: done, drafting: kept } = latest.current
-    return saveSession(key, { notes, discussions: talks, depth: d, passes: all, activePass: on, read: done, ...kept })
+    return saveSession(latest.current.file, currentSession())
   }
 
   // The view follows the step, the Shape pass, and the selected note.
@@ -885,7 +890,7 @@ export function App() {
   }
   useEffect(() => {
     const pass = passes.find((p) => p.id === activePass)
-    if (depth !== 'shape' || !client || !pass || pass.unasked) return
+    if (!cardOpen || depth !== 'shape' || !client || !pass || pass.unasked) return
     const next = currentPoint(pass)
     if (!next) return
     const rest = pass.points.slice(pass.points.indexOf(next) + 1).concat(pass.points.slice(0, pass.points.indexOf(next)))
@@ -895,7 +900,7 @@ export function App() {
       openedAhead.current.add(point.id)
       void openTurn(pass.id, point.id)
     }
-  }, [passes, activePass, discussions, client, depth])
+  }, [passes, activePass, discussions, client, depth, cardOpen])
 
   /** The editor and the reader must agree on which numbered passage is in hand. */
   function markHere(id: string, scroll?: 'all' | 'active') {
@@ -1848,7 +1853,6 @@ export function App() {
   async function newDraft() {
     if (!(await leaveDraft())) return
     closeWelcome()
-    focusDraft.current = true
     await show('untitled.md', null, '')
     // An unsaved draft's brief is kept under its name, so an earlier untitled draft's brief would come back.
     setBrief(emptyBrief())
@@ -1879,7 +1883,7 @@ export function App() {
   }
 
   async function show(name: string, handle: unknown, text: string) {
-    flushSession()
+    await flushSession()
     sessionLoaded.current = false
     setFileName(name)
     fileHandle.current = handle
@@ -1902,7 +1906,7 @@ export function App() {
     setBriefOpen(false)
     const fileBrief = (await loadBrief(key, name)) ?? emptyBrief()
     setBrief(fileBrief)
-    const session = await loadSession(key, briefKey(fileBrief))
+    const session = handle === null && !text ? null : await loadSession(key, briefKey(fileBrief))
     savedNotes.current = session ? reanchor(text, session.notes) : null
     setDepth(session?.depth ?? DEFAULT_DEPTH)
     const filePasses = session?.passes ?? [newPass()]
@@ -1920,7 +1924,8 @@ export function App() {
     setDiscussErrors({})
     setDiscussBusy(null)
     setSelectedId(null)
-    setCardOpen(text.length > 0)
+    setCardOpen(session?.cardOpen ?? false)
+    focusDraft.current = !session?.cardOpen
     setCardFace('letter')
     setEditorKey((k) => k + 1) // remount the editor with the new document
     // Opened after the session, so the header follows what it was read against and the first draft line is this text.
@@ -1950,8 +1955,8 @@ export function App() {
     rec.draft()
     const recorded = await rec.read()
     if (!recorded) return
-    const { notes, discussions: talks, depth: d, passes: all, activePass: on, read: done, drafting: kept, fileName: name } = latest.current
-    const session = { notes, discussions: talks, depth: d, passes: all, activePass: on, read: done, ...kept }
+    const name = latest.current.fileName
+    const session = currentSession()
     const last = JSON.stringify({ type: 'session', at: new Date().toISOString(), brief: latest.current.brief, session })
     await platform.exportFile(`${name.replace(/\.[^.]+$/, '')}.stet-session.jsonl`, recorded + last + '\n')
   }
@@ -2005,7 +2010,7 @@ export function App() {
     await saveBrief(latest.current.file, next)
   }
 
-  async function discuss(key: string, note: Note, text: string) {
+  async function discuss(key: string, note: Note | null, text: string) {
     const c = latest.current.client
     if (!c) return
     discussAbort.current?.abort()
@@ -2023,13 +2028,14 @@ export function App() {
         doc,
         brief: latest.current.hasBrief ? latest.current.brief : null,
         note,
+        rewrite: rewriteOf(key),
         impression: latest.current.passes.find((p) => p.id === latest.current.activePass)?.impression ?? null,
         canLookUp: canLookUp(),
         signal: controller.signal,
       })
       if (controller.signal.aborted) return
       // The reader called the note settled: close it, as a met revisit does. Only an open note; one the writer closed stays as they left it.
-      const current = reply.resolved ? view.current?.state.field(notesField).notes.find((n) => n.id === note.id) : undefined
+      const current = note && reply.resolved ? view.current?.state.field(notesField).notes.find((n) => n.id === note.id) : undefined
       if (current?.status === 'open') setNoteStatusTo(current, 'resolved', 'stet')
       else delete reply.resolved
       const thread = [...sent, reply]
@@ -2167,6 +2173,7 @@ export function App() {
     settings: () => setShowSettings(true),
     find: findInDraft,
     brief: () => toggleBrief(),
+    chorus: toggleChorus,
     card: toggleCard,
     margin: toggleMargin,
     pane: togglePane,
@@ -2223,11 +2230,28 @@ export function App() {
   const active = place === 'Line' ? lineOwner?.reader : briefOpen ? undefined : workingPoint?.reader
   const reader = settings && { busy, active, quartet: settings.quartet, reading: status === 'thinking', error: status === 'error' ? statusError : null, waitingForDraft, onReread: rereadNow }
   return (
-    <div className="canvas grid h-full grid-rows-[auto_minmax(0,1fr)_auto]" data-place={place}>
+    <div className="canvas grid h-full grid-rows-[auto_minmax(0,1fr)_auto]" data-place={place} data-awake={awake}>
+      {settings && place === 'Write' && (
+        <Activity mode={showWelcome || showSettings || showOpenPr || showCommit || leaving ? 'hidden' : 'visible'}>
+          <WriteChorus
+            key={`${editorKey}:${drafting.draft}`}
+            awake={awake}
+            onToggle={toggleChorus}
+            quartet={settings.quartet}
+            messages={discussions[TALK_KEY] ?? []}
+            busy={discussBusy === TALK_KEY}
+            researching={researchKey === TALK_KEY}
+            onStopLookup={noteCtx.onStopLookup}
+            canSend={client !== null}
+            error={discussErrors[TALK_KEY] || null}
+            onSend={(text) => void discuss(TALK_KEY, null, text)}
+          />
+        </Activity>
+      )}
       {platform.setDockIcon && settings && <DockIcon reader={settings.quartet.find(r => r.name === settings.dockReader)} />}
       <header className="flex items-center justify-between px-[3vw] pt-5 pb-3">
         <button popoverTarget="file-actions" className="quiet-action" aria-label={`File and settings${unreadLogin ? ', login notice' : ''}${updateState?.kind === 'ready' ? ', update ready' : ''}`} title={`${fileName}${dirty ? ' · Unsaved' : ''}`}>
-          <Wordmark reading={busy} asleep={place === 'Write'} />
+          <Wordmark reading={busy && (place !== 'Write' || awake)} asleep={place === 'Write' && !awake} />
           {dirty && <span className="size-1.5 self-start rounded-full bg-accent" aria-label="Unsaved" />}
           {unreadLogin && <AlertCircle className="text-caution" size={16} aria-hidden />}
           {updateState?.kind === 'ready' && <CircleArrowUp className="text-done" size={16} aria-hidden />}
