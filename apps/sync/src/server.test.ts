@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { AddressInfo } from 'node:net'
 import type { Server } from 'node:http'
-import { deriveKeys, fromBase64, initSync, newSecret, SyncedFile, SyncedLog, SyncServer, type SyncKeys, type SyncStore } from '@stet/sync'
+import { deriveKeys, docId, fromBase64, initSync, newSecret, SyncedFile, SyncedLog, SyncServer, type SyncKeys, type SyncStore } from '@stet/sync'
 import { syncServer } from './server.ts'
 
 const TOKEN = 'a-token-of-at-least-16'
@@ -152,6 +152,37 @@ describe('Stet Sync', () => {
     const other = await machine(keys)
     expect(other.file.text()).toBe('Written offline')
     expect(other.file.entities()).toEqual({ 'note/n1': '1', 'note/n2': '2' })
+  })
+
+  it('removes a file: machines holding it stop and forget it, nothing uploads it again, and it can sync afresh', async () => {
+    await start()
+    const keys = await deriveKeys(newSecret())
+    const [a, b] = [await machine(keys), await machine(keys)]
+    a.file.write({}, { 'note/n1': '1' }, 'The essay')
+    await a.file.push()
+    await until(() => b.file.text() === 'The essay')
+    const id = await docId(keys, 'github.com/joel/site#7:posts/why-stet.md')
+    await new SyncServer(url, TOKEN).remove(id)
+    // B is waiting in a long poll: it hears at once, and its local copy goes.
+    await until(() => b.file.state.state === 'removed')
+    await until(() => b.store.read(`${id}.json`).then((v) => v === '') as unknown as boolean)
+    // A writes before hearing: the server refuses it, and A stops too.
+    a.file.write(a.file.entities(), { 'note/n1': '1', 'note/n2': '2' }, 'The essay, more')
+    await a.file.push().catch(() => {})
+    expect(a.file.state.state).toBe('removed')
+    const rows = new DatabaseSync(db).prepare('SELECT count(*) AS n FROM chunks').get() as { n: number }
+    expect(rows.n).toBe(0)
+    // A machine opening it later is told it is removed, without uploading.
+    const c = await machine(keys)
+    expect(c.file.state.state).toBe('removed')
+    // Synced again: it starts empty on the server, and a fresh machine sees only what is written after.
+    await new SyncServer(url, TOKEN).revive(id)
+    const d = await machine(keys, TOKEN, b.store)
+    expect(d.file.resumed).toBe(false)
+    expect(d.file.text()).toBeNull()
+    d.file.write({}, { 'note/n9': '9' }, 'Fresh start')
+    await d.file.push()
+    expect((await machine(keys)).file.entities()).toEqual({ 'note/n9': '9' })
   })
 
   it('turns away a machine with the wrong token', async () => {

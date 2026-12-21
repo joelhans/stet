@@ -13,7 +13,15 @@ export interface SyncStore {
   write(name: string, data: string): Promise<void>
 }
 
-export type SyncStatus = { state: 'synced' } | { state: 'pending' } | { state: 'offline'; error: string }
+export type SyncStatus = { state: 'synced' } | { state: 'pending' } | { state: 'offline'; error: string } | { state: 'removed' }
+
+/** The server answered that the document was removed from sync (on this machine or another). */
+export class RemovedFromSync extends Error {
+  constructor() {
+    super('This file was removed from sync.')
+    this.name = 'RemovedFromSync'
+  }
+}
 
 interface Pulled {
   snapshot?: { upto: number; data: string }
@@ -51,6 +59,7 @@ export class SyncServer {
       clearTimeout(timer)
       outer?.removeEventListener('abort', stop)
     }
+    if (res.status === 410) throw new RemovedFromSync()
     if (res.status === 401) throw new Error('The sync server turned down the token. Check STET_SYNC_TOKEN on the server, or paste the setup code again.')
     if (!res.ok) throw new Error(`The sync server answered ${res.status}${(await res.text().catch(() => '')).replace(/^(.)/, ': $1')}`)
     return (await res.json()) as T
@@ -68,6 +77,16 @@ export class SyncServer {
   /** Replace every chunk up to `upto` with one snapshot of the whole document. */
   compact(doc: string, upto: number, data: string): Promise<unknown> {
     return this.call(`/v1/docs/${doc}/snapshot`, { method: 'PUT', body: JSON.stringify({ upto, data }) })
+  }
+
+  /** Deletes the document on the server and marks it removed, so no machine uploads it again until one revives it. */
+  remove(doc: string): Promise<unknown> {
+    return this.call(`/v1/docs/${doc}`, { method: 'DELETE' })
+  }
+
+  /** Lets a removed document be synced again. */
+  revive(doc: string): Promise<unknown> {
+    return this.call(`/v1/docs/${doc}/revive`, { method: 'POST' })
   }
 
   /** The server answers and takes the token. */
@@ -137,7 +156,7 @@ export class SyncedFile {
     try {
       await file.pull(0, false)
     } catch (e) {
-      file.setStatus({ state: 'offline', error: (e as Error).message })
+      file.failed(e)
     }
     return file
   }
@@ -178,7 +197,8 @@ export class SyncedFile {
           if (Date.now() - asked < 1000) await new Promise((r) => setTimeout(r, 1000))
         } catch (e) {
           if (this.closed) return
-          this.setStatus({ state: 'offline', error: (e as Error).message })
+          this.failed(e)
+          if (this.removedHere) return
           await new Promise((r) => setTimeout(r, backoff))
           backoff = Math.min(backoff * 2, 60_000)
         }
@@ -253,9 +273,23 @@ export class SyncedFile {
       }
       this.setStatus({ state: this.unpushed() ? 'pending' : 'synced' })
     } catch (e) {
-      this.setStatus({ state: 'offline', error: (e as Error).message })
+      this.failed(e)
       throw e
     }
+  }
+
+  /** Removed from sync: stop for good and forget the local copy, so syncing it again later starts fresh. */
+  private removedHere = false
+
+  private failed(e: unknown): void {
+    if (!(e instanceof RemovedFromSync)) return this.setStatus({ state: 'offline', error: (e as Error).message })
+    if (this.removedHere) return
+    this.removedHere = true
+    this.closed = true
+    this.poll.abort()
+    if (this.pushTimer) clearTimeout(this.pushTimer)
+    void this.persist()
+    this.setStatus({ state: 'removed' })
   }
 
   private schedulePersist(): void {
@@ -266,10 +300,12 @@ export class SyncedFile {
   private async persist(): Promise<void> {
     if (this.persistTimer) clearTimeout(this.persistTimer)
     this.persistTimer = null
+    if (this.removedHere) return void (await this.o.store.write(`${this.id}.json`, ''))
     await this.o.store.write(`${this.id}.json`, JSON.stringify({ doc: toBase64(this.doc.save()), mirror: toBase64(this.mirror.save()), cursor: this.cursor }))
   }
 
   private setStatus(s: SyncStatus): void {
+    if (this.status.state === 'removed') return
     if (s.state === this.status.state && (s.state !== 'offline' || (this.status.state === 'offline' && this.status.error === s.error))) return
     this.status = s
     this.o.onStatus?.(s)

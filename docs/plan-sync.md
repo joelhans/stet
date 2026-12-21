@@ -37,6 +37,10 @@ server that asks which route to use and sets it up.
   half-typed reply box may reset. Text merges character by character and
   keeps the cursor.
 - A file moved on its branch (Follow the move) starts a new synced
-  document under its new path; the old one stays on the server.
+  document under its new path; the old one stays on the server until it
+  is removed from sync (Open PR ▸ Synced files).
+- Removing a file deletes it from the server for good. Each machine
+  keeps its working copy, session and local recording, but the sittings
+  only the server held are gone.
 - Commits still go through each machine's own `gh` login. The PR record
   syncs, so a commit made on one machine is the base the others count from.

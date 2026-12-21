@@ -1,5 +1,5 @@
 import { useEffect, useState, type RefObject } from 'react'
-import { AlertCircle, ChevronUp, GitPullRequest } from 'lucide-react'
+import { AlertCircle, ChevronUp, GitPullRequest, Trash2 } from 'lucide-react'
 import { fetchPullRequest, isPrUrl, type PrFile, type PullRequest } from './github.js'
 import { fileNameOf } from './recentStore.js'
 import type { SyncedEntry } from './sync.js'
@@ -147,6 +147,7 @@ export function OpenPrDialog({
   moving,
   listSynced,
   onOpenSynced,
+  onRemoveSynced,
   openNow,
 }: {
   onOpen: (pr: PullRequest, path: string) => Promise<void>
@@ -156,6 +157,8 @@ export function OpenPrDialog({
   /** With sync on: the files the writer's other machines sync, to open here without going through GitHub first. */
   listSynced?: (() => Promise<SyncedEntry[]>) | null
   onOpenSynced?: (entry: SyncedEntry) => Promise<void>
+  /** Deletes a file's synced copy from the server and takes it off the list; each computer keeps its own. */
+  onRemoveSynced?: (entry: SyncedEntry) => Promise<void>
   /** The synced file open now (`identityOf`), marked in the list rather than offered. */
   openNow?: string
 }) {
@@ -172,6 +175,21 @@ export function OpenPrDialog({
     if (current) void find()
     if (listSynced && !current) void listSynced().then(setSynced, (e) => setSynced({ error: errorText(e) }))
   }, [])
+
+  /** The synced file whose removal is being asked about, then removed. */
+  const [removing, setRemoving] = useState<{ identity: string; busy?: boolean } | null>(null)
+  async function removeSynced(entry: SyncedEntry) {
+    setRemoving({ identity: entry.identity, busy: true })
+    setError('')
+    try {
+      await onRemoveSynced!(entry)
+      setSynced((s) => (Array.isArray(s) ? s.filter((x) => x.identity !== entry.identity) : s))
+      setRemoving(null)
+    } catch (e) {
+      setError(errorText(e))
+      setRemoving({ identity: entry.identity })
+    }
+  }
 
   async function pickSynced(entry: SyncedEntry) {
     setBusy(entry.identity)
@@ -264,19 +282,47 @@ export function OpenPrDialog({
           <ul className="grid gap-1">
             {synced.map((entry) => (
               <li key={entry.identity} className="min-w-0">
-                <button
-                  className="flex w-full flex-col items-start rounded-xl border-0 bg-wash px-3 py-2.5 text-left hover:bg-accent-soft"
-                  disabled={busy !== null || entry.identity === openNow}
-                  title={`${entry.pr.owner}/${entry.pr.repo}: ${entry.pr.path}`}
-                  onClick={() => void pickSynced(entry)}
-                >
-                  <span className="w-full truncate font-semibold">{busy === entry.identity ? `Opening ${fileNameOf(entry.pr.path)}…` : fileNameOf(entry.pr.path)}
-                    {entry.identity === openNow && <span className="ml-2 text-xs font-normal text-muted">Open now</span>}
-                  </span>
-                  <span className="w-full truncate text-xs text-muted">
-                    #{entry.pr.number} {entry.pr.title} · {entry.pr.owner}/{entry.pr.repo}
-                  </span>
-                </button>
+                <div className="flex items-stretch gap-1">
+                  <button
+                    className="flex min-w-0 flex-1 flex-col items-start rounded-xl border-0 bg-wash px-3 py-2.5 text-left hover:bg-accent-soft"
+                    disabled={busy !== null || entry.identity === openNow}
+                    title={`${entry.pr.owner}/${entry.pr.repo}: ${entry.pr.path}`}
+                    onClick={() => void pickSynced(entry)}
+                  >
+                    <span className="w-full truncate font-semibold">{busy === entry.identity ? `Opening ${fileNameOf(entry.pr.path)}…` : fileNameOf(entry.pr.path)}
+                      {entry.identity === openNow && <span className="ml-2 text-xs font-normal text-muted">Open now</span>}
+                    </span>
+                    <span className="w-full truncate text-xs text-muted">
+                      #{entry.pr.number} {entry.pr.title} · {entry.pr.owner}/{entry.pr.repo}
+                    </span>
+                  </button>
+                  {onRemoveSynced && (
+                    <button
+                      className="shrink-0 rounded-xl border-0 bg-transparent px-2.5 text-muted hover:bg-wash hover:text-warn"
+                      aria-label={`Remove ${fileNameOf(entry.pr.path)} from sync`}
+                      title="Remove from sync…"
+                      disabled={busy !== null || removing !== null}
+                      onClick={() => setRemoving({ identity: entry.identity })}
+                    >
+                      <Trash2 size={15} strokeWidth={1.75} aria-hidden />
+                    </button>
+                  )}
+                </div>
+                {removing?.identity === entry.identity && (
+                  <div className="mt-1 grid gap-2 rounded-xl bg-wash px-3 py-2.5" role="alert">
+                    <p className="m-0 leading-normal">
+                      Remove {fileNameOf(entry.pr.path)} from sync? Its copy on your server is deleted. Each computer keeps the file and everything Stet said about it, and stops syncing it.
+                    </p>
+                    <span className="flex gap-1.5">
+                      <button className="text-warn" disabled={removing.busy} onClick={() => void removeSynced(entry)}>
+                        {removing.busy ? 'Removing…' : 'Remove from sync'}
+                      </button>
+                      <button className="border-transparent bg-transparent text-muted hover:border-line" disabled={removing.busy} onClick={() => setRemoving(null)}>
+                        Keep
+                      </button>
+                    </span>
+                  </div>
+                )}
               </li>
             ))}
           </ul>

@@ -98,8 +98,8 @@ import {
 } from './editor/notes.js'
 import { hereOf, passagesOf, setHere, setReading as setReadingRanges } from './editor/reading.js'
 import { replaceDoc } from './editor/reload.js'
-import { identityOf, indexFile, listSynced, openSync, peekSynced, stampMessages, type OpenedSync, type SyncedEntry, type SyncedState } from './lib/sync.js'
-import type { SyncStatus } from '@stet/sync'
+import { identityOf, indexFile, listSynced, openSync, peekSynced, removeSynced, reviveSynced, stampMessages, type OpenedSync, type SyncedEntry, type SyncedState } from './lib/sync.js'
+import { RemovedFromSync, type SyncStatus } from '@stet/sync'
 import { hasConflictMarks, merge3 } from './lib/merge.js'
 import { platform, type AppUpdate, type MenuActions } from './platform/index.js'
 
@@ -403,6 +403,52 @@ export function App() {
   }
 
   /**
+   * The open file was removed from sync, here or on another machine: it
+   * goes on as an ordinary PR file, saved to disk as it stands, with Save
+   * back, and the footer offers to sync it again.
+   */
+  function stopRemoved() {
+    const s = sync.current
+    sync.current = null
+    pendingRemote.current = null
+    if (syncTimer.current) clearTimeout(syncTimer.current)
+    syncTimer.current = null
+    const text = view.current?.state.doc.toString()
+    if (text !== undefined) void writeWorkingCopy(text)
+    setDirty(false)
+    setSyncStatus({ state: 'removed' })
+    void s?.close()
+  }
+
+  /** Stops and starts the open PR file's sync again, after Settings ▸ Sync changed or a removed file is synced again. */
+  async function restartSync() {
+    const pr = latest.current.prFile
+    const v = view.current
+    if (!pr || !v) return
+    await flushSession()
+    await closeSync()
+    const key = latest.current.file
+    const text = await startSync(key, pr, v.state.doc.toString())
+    if (text !== null) {
+      const [session, brief, record, kept] = await Promise.all([loadSession(key, briefKey(latest.current.brief)), loadBrief(key), isRecording(key), loadPrFile(key)])
+      await adoptRemote(key, { session, brief, pr: kept, record }, text)
+    }
+  }
+
+  /** Footer ▸ Sync again: a file removed from sync joins it again, as the first machine to sync it. */
+  async function syncAgain() {
+    const setup = latest.current.settings?.sync
+    const pr = latest.current.prFile
+    if (!setup || !pr) return
+    try {
+      await reviveSynced(setup, identityOf(pr))
+    } catch (e) {
+      return setSyncStatus({ state: 'offline', error: errorText(e) })
+    }
+    await restartSync()
+  }
+
+  /**
    * Starts syncing a PR file (`key`) whose working copy reads `text`, when
    * sync is on, and stores what other machines did so the file opens with
    * it. Resolves to the text to open, or null when the file does not sync.
@@ -423,12 +469,18 @@ export function App() {
             : { state: adopting.current ? null : syncedNow(), text: view.current.state.doc.toString() },
         remote: (state, remoteText) => void adoptRef.current(key, state, remoteText),
         onStatus: (s) => {
-          if (syncKey.current === key) setSyncStatus(s)
+          if (syncKey.current !== key) return
+          if (s.state === 'removed') return void stopRemoved()
+          setSyncStatus(s)
         },
       })
     } catch (e) {
-      console.error('sync', e)
-      setSyncStatus({ state: 'offline', error: errorText(e) })
+      if (syncRun.current !== run) return null
+      if (e instanceof RemovedFromSync) setSyncStatus({ state: 'removed' })
+      else {
+        console.error('sync', e)
+        setSyncStatus({ state: 'offline', error: errorText(e) })
+      }
       return null
     }
     if (!opened) return null
@@ -2229,18 +2281,7 @@ export function App() {
     setSettings(next)
     await saveSettings(next)
     // Sync turned on, off, or to another server: the open PR file follows at once.
-    const pr = latest.current.prFile
-    const v = view.current
-    if (resync && pr && v) {
-      await flushSession()
-      await closeSync()
-      const key = latest.current.file
-      const text = await startSync(key, pr, v.state.doc.toString())
-      if (text !== null) {
-        const [session, brief, record, kept] = await Promise.all([loadSession(key, briefKey(latest.current.brief)), loadBrief(key), isRecording(key), loadPrFile(key)])
-        await adoptRemote(key, { session, brief, pr: kept, record }, text)
-      }
-    }
+    if (resync) await restartSync()
     await checkProgram(next)
     setShowSettings(false)
     if (editingStep && (settings?.provider !== next.provider || settings.model !== next.model || settings.guide !== next.guide || missingProgram)) {
@@ -2568,7 +2609,7 @@ export function App() {
         {prFile && (
           <BranchMenu key={file} ref={branchMenu} file={prFile} status={prSync} onPull={() => void checkPr(file, prFile, true)} onOpen={openPr} onMove={moveWork} />
         )}
-        {prFile && syncStatus && <SyncMark status={syncStatus} />}
+        {prFile && syncStatus && <SyncMark status={syncStatus} onSyncAgain={() => void syncAgain()} />}
         {prFile && uncommitted && (
           <button
             className="shrink-0 border-accent bg-accent text-white hover:border-accent-deep hover:bg-accent-deep"
@@ -2811,6 +2852,7 @@ export function App() {
           onClose={() => setShowOpenPr(false)}
           listSynced={settings?.sync ? () => listSynced(settings.sync!) : null}
           onOpenSynced={openSynced}
+          onRemoveSynced={(entry) => removeSynced(settings!.sync!, entry.identity)}
           openNow={prFile ? identityOf(prFile) : undefined}
         />
       )}
@@ -2876,7 +2918,13 @@ export function App() {
 }
 
 /** Whether the open PR file's changes have reached the sync server, in the footer beside its branch. */
-function SyncMark({ status }: { status: SyncStatus }) {
+function SyncMark({ status, onSyncAgain }: { status: SyncStatus; onSyncAgain: () => void }) {
+  if (status.state === 'removed')
+    return (
+      <button className="quiet-action flex shrink-0 items-center gap-1 text-muted" title="This file was removed from sync, so it is saved only on this computer. Sync it again to your server." onClick={onSyncAgain}>
+        <CloudOff size={14} strokeWidth={1.75} aria-hidden /> Not synced · Sync again
+      </button>
+    )
   const [Icon, label, title, tone] =
     status.state === 'synced'
       ? [Cloud, 'Synced', 'Everything here has reached your sync server.', 'text-muted']

@@ -771,6 +771,13 @@ A writing tool where AI critiques and questions but never writes.
   Open PR offers "Synced files" (the open one marked "Open now"): picking one on a machine
   that never had it makes the working copy from what sync holds
   (`peekSynced`, `openSynced` in App), the text and PR record included.
+  Each row's trash icon removes that file from sync after asking once
+  inline (`removeSynced`): its document and recording log are deleted on
+  the server and it leaves the index. The server then answers 410 for
+  it (`RemovedFromSync`), so every machine stops syncing it, forgets its
+  synced copy, and keeps the working copy and session as an ordinary PR
+  file with Save back; the footer reads "Not synced · Sync again", which
+  revives it (`reviveSynced`) and syncs it as a first machine would.
   The footer shows Synced, Syncing or Not
   synced (with why) beside the branch. Settings ▸ Sync turns it on for the
   first machine (server address and `STET_SYNC_TOKEN`, checked, then a new
@@ -800,7 +807,8 @@ A writing tool where AI critiques and questions but never writes.
   src/main.ts`). A mailbox per document: chunks in arrival order and at
   most one snapshot standing for every chunk up to its `upto`; `GET
   /v1/docs/:id?after&wait` long-polls up to 30 s, `POST` adds a chunk,
-  `PUT …/snapshot` folds. Every request but `/healthz` needs
+  `PUT …/snapshot` folds, `DELETE` removes a document and answers 410
+  for it after that (and wakes its long polls) until `POST …/revive`. Every request but `/healthz` needs
   `Authorization: Bearer $STET_SYNC_TOKEN`; CORS is open since the token
   is what admits a machine. `Dockerfile` (built from the root) keeps the
   database in `/data`. The writer deploys it (a VPS, ngrok) behind HTTPS;

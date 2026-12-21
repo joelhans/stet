@@ -133,6 +133,8 @@ docker run -d --name stet-sync --restart unless-stopped \
 
 To change the token, edit `~/stet-sync/env`, run the `docker rm` and `docker run` lines again, then turn sync on again on each computer. What's already synced stays readable, because the encryption key lives on your computers, not the server.
 
+To stop syncing a file, open File ▸ Open PR… and click the trash icon beside it under **Synced files**. Stet deletes it from the server (its text, session, and recorded sittings there), and every computer stops syncing it but keeps its own copy as an ordinary PR file with Save. To sync it again, open it and click **Sync again** in the footer.
+
 ## Running it without Docker
 
 The server needs Node 26 and nothing else:

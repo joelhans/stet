@@ -8,7 +8,7 @@
  */
 import { hashId, type Brief } from '@stet/core'
 import type { DiscussionMessage } from '@stet/ai'
-import { deriveKeys, fromBase64Url, initSync, SyncedFile, SyncedLog, SyncServer, type Entities, type SyncKeys, type SyncSetup, type SyncStatus, type SyncStore } from '@stet/sync'
+import { deriveKeys, docId, fromBase64Url, initSync, RemovedFromSync, SyncedFile, SyncedLog, SyncServer, type Entities, type SyncKeys, type SyncSetup, type SyncStatus, type SyncStore } from '@stet/sync'
 import { platform } from '../platform/index.js'
 import type { PrFile } from './github.js'
 import type { Session, ShapePass } from './sessionStore.js'
@@ -231,6 +231,36 @@ export async function listSynced(setup: SyncSetup): Promise<SyncedEntry[]> {
   return (entries ?? []).sort((a, b) => b.at.localeCompare(a.at))
 }
 
+/**
+ * Removes a file from sync: deletes its document and its recording log on
+ * the server, which then turns away any machine that still holds them, and
+ * takes it off the list. Each machine keeps its working copy and session as
+ * an ordinary PR file; a machine with it open hears and stops syncing it.
+ */
+export async function removeSynced(setup: SyncSetup, identity: string): Promise<void> {
+  const c = connect(setup)
+  if (!c) return
+  const keys = await c.keys
+  await c.server.remove(await docId(keys, identity))
+  await c.server.remove(await docId(keys, `${identity}#recording`))
+  // This machine's copy goes too, so syncing it again starts from the file as it is then.
+  await store.write(`${await docId(keys, identity)}.json`, '')
+  await withIndex(setup, (f) => {
+    const key = `file/${identity}`
+    const was = f.entities()[key]
+    if (was !== undefined) f.write({ [key]: was }, {})
+  })
+}
+
+/** Lets a removed file sync again; opening it then makes it the first machine's file once more. */
+export async function reviveSynced(setup: SyncSetup, identity: string): Promise<void> {
+  const c = connect(setup)
+  if (!c) return
+  const keys = await c.keys
+  await c.server.revive(await docId(keys, identity))
+  await c.server.revive(await docId(keys, `${identity}#recording`))
+}
+
 /** What a synced file holds now: its text and the PR record, so a machine that never had it can make its working copy. */
 export async function peekSynced(setup: SyncSetup, identity: string): Promise<{ text: string | null; pr: PrFile | null }> {
   const c = connect(setup)
@@ -317,6 +347,8 @@ async function open(setup: SyncSetup | null | undefined, local: SyncedState & { 
     onStatus: (s) => hooks.onStatus(s),
   })
   file = await file$
+  // Removed from sync, here or on another machine: the file stays this machine's alone.
+  if (file.state.state === 'removed') throw new RemovedFromSync()
   const remote = file.entities()
   const remoteText = file.text()
   let state: SyncedState

@@ -32,6 +32,7 @@ export function syncServer({ db: path, token, maxBody = 32 * 1024 * 1024 }: Sync
     CREATE TABLE IF NOT EXISTS chunks (seq INTEGER PRIMARY KEY AUTOINCREMENT, doc TEXT NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS chunks_doc ON chunks (doc, seq);
     CREATE TABLE IF NOT EXISTS snapshots (doc TEXT PRIMARY KEY, upto INTEGER NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS removed (doc TEXT PRIMARY KEY, at INTEGER NOT NULL);
   `)
   const q = {
     snapshot: db.prepare('SELECT upto, data FROM snapshots WHERE doc = ?'),
@@ -40,7 +41,14 @@ export function syncServer({ db: path, token, maxBody = 32 * 1024 * 1024 }: Sync
     insert: db.prepare('INSERT INTO chunks (doc, data, at) VALUES (?, ?, ?)'),
     putSnapshot: db.prepare('INSERT INTO snapshots (doc, upto, data, at) VALUES (?, ?, ?, ?) ON CONFLICT (doc) DO UPDATE SET upto = excluded.upto, data = excluded.data, at = excluded.at WHERE excluded.upto > snapshots.upto'),
     drop: db.prepare('DELETE FROM chunks WHERE doc = ? AND seq <= ?'),
+    dropAll: db.prepare('DELETE FROM chunks WHERE doc = ?'),
+    dropSnapshot: db.prepare('DELETE FROM snapshots WHERE doc = ?'),
+    remove: db.prepare('INSERT INTO removed (doc, at) VALUES (?, ?) ON CONFLICT (doc) DO UPDATE SET at = excluded.at'),
+    removed: db.prepare('SELECT 1 FROM removed WHERE doc = ?'),
+    revive: db.prepare('DELETE FROM removed WHERE doc = ?'),
   }
+  // A removed document answers 410 until a machine revives it, so a machine that still holds it stops instead of uploading it again.
+  const gone = (doc: string) => q.removed.get(doc) !== undefined
   const news = new EventEmitter().setMaxListeners(0)
   const expected = digest(token)
 
@@ -64,9 +72,30 @@ export function syncServer({ db: path, token, maxBody = 32 * 1024 * 1024 }: Sync
     if (!authorized(req)) return send(res, 401, { error: 'unauthorized' })
     if (url.pathname === '/v1/check') return send(res, 200, { ok: true })
 
-    const m = /^\/v1\/docs\/([^/]+)(\/snapshot)?$/.exec(url.pathname)
+    const m = /^\/v1\/docs\/([^/]+)(\/snapshot|\/revive)?$/.exec(url.pathname)
     if (!m || !DOC_ID.test(m[1]!)) return send(res, 404, { error: 'not found' })
     const doc = m[1]!
+
+    if (req.method === 'POST' && m[2] === '/revive') {
+      q.revive.run(doc)
+      return send(res, 200, { ok: true })
+    }
+    if (req.method === 'DELETE' && !m[2]) {
+      db.exec('BEGIN')
+      try {
+        q.dropAll.run(doc)
+        q.dropSnapshot.run(doc)
+        q.remove.run(doc, Date.now())
+        db.exec('COMMIT')
+      } catch (e) {
+        db.exec('ROLLBACK')
+        throw e
+      }
+      // Wakes the machines waiting on it, which then hear it is gone.
+      news.emit(doc)
+      return send(res, 200, { ok: true })
+    }
+    if (gone(doc)) return send(res, 410, { error: 'removed from sync' })
 
     if (req.method === 'GET' && !m[2]) {
       const after = Math.max(0, Number(url.searchParams.get('after')) || 0)
@@ -85,6 +114,7 @@ export function syncServer({ db: path, token, maxBody = 32 * 1024 * 1024 }: Sync
           res.on('close', finish)
         })
         if (res.destroyed) return
+        if (gone(doc)) return send(res, 410, { error: 'removed from sync' })
         out = read(doc, after)
       }
       return send(res, 200, out)
@@ -98,7 +128,7 @@ export function syncServer({ db: path, token, maxBody = 32 * 1024 * 1024 }: Sync
       return send(res, 200, { seq: Number(lastInsertRowid), count: (q.count.get(doc) as { n: number }).n })
     }
 
-    if (req.method === 'PUT' && m[2]) {
+    if (req.method === 'PUT' && m[2] === '/snapshot') {
       const body = await json(req, maxBody)
       if (typeof body?.data !== 'string' || !body.data || !Number.isInteger(body.upto) || (body.upto as number) < 0) return send(res, 400, { error: 'upto and data are required' })
       db.exec('BEGIN')
@@ -131,7 +161,7 @@ function send(res: ServerResponse, status: number, body?: unknown) {
   res.writeHead(status, {
     'access-control-allow-origin': '*',
     'access-control-allow-headers': 'authorization, content-type',
-    'access-control-allow-methods': 'GET, POST, PUT, OPTIONS',
+    'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
     'access-control-max-age': '86400',
     ...(body === undefined ? {} : { 'content-type': 'application/json' }),
   })
