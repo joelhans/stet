@@ -1,6 +1,6 @@
 import { useEffect, useRef, type MouseEvent } from 'react'
 import { EditorView, keymap, highlightActiveLine } from '@codemirror/view'
-import { EditorState } from '@codemirror/state'
+import { EditorState, type Transaction } from '@codemirror/state'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { syntax } from '../editor/syntax.js'
 import { draftProse, liveMarkdown, setLiveMarkdown } from '../editor/liveMarkdown.js'
@@ -22,6 +22,8 @@ export interface EditorProps {
   onReady: (view: EditorView) => void
   /** The writer changed the document. Not called for a reload from disk (see `replaceDoc`). */
   onDocChange: () => void
+  /** Every transaction that changed the document, a reload from disk included (`fromDisk`), for the session recording. */
+  onEdit: (tr: Transaction, fromDisk: boolean) => void
   onNotesChange: (state: NotesState) => void
   /** A margin pin was clicked; it carries every note that starts on its line. */
   onPinClick: (noteIds: string[]) => void
@@ -71,6 +73,7 @@ export function Editor(props: EditorProps) {
           contextMenuExtension(() => latest.current.onAsk),
           spellcheck,
           EditorView.updateListener.of((update) => {
+            for (const tr of update.transactions) if (tr.docChanged) latest.current.onEdit(tr, tr.annotation(fromDisk) === true)
             // Before onDocChange, so it weighs the text against the base that goes with it.
             for (const tr of update.transactions)
               if (!tr.annotation(fromDisk)) for (const e of tr.effects) if (e.is(prBase)) latest.current.onPrBase(e.value.after)

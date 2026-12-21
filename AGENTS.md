@@ -283,7 +283,8 @@ A writing tool where AI critiques and questions but never writes.
   Draft and fills Open Recent): Stet (About, Check for updates…,
   Settings… ⌘,, Hide, Quit),
   File (New ⌘N, Open… ⌘O, Open PR… ⌘⇧O, Open Recent, Save ⌘S, Commit to
-  Branch… ⌘⇧C, Pull from Branch, Open PR on GitHub, Export Session…, Close Window), Edit (Tauri's own
+  Branch… ⌘⇧C, Pull from Branch, Open PR on GitHub, Export Session…, Replay
+  Session…, Close Window), Edit (Tauri's own
   Undo, Redo, Cut, Copy, Paste, Select All, which the draft needs, and
   Find… ⌘F), View (Brief ⌘⇧B, Reader Card ⌘⇧L, Notes in Margin ⌘⇧M,
   Earlier Draft ⌘⇧D, Read Again ⌘R, Full Screen), Window, and Help (Show
@@ -570,12 +571,26 @@ A writing tool where AI critiques and questions but never writes.
   filters it (`recordingClient` and, for lookups, `recordingRunner` in
   `packages/ai/src/record.ts`; the call's kind is its schema's name), the
   draft as each call read it (full text the first time, then a `splice`
-  against the last snapshot; `draftAt` names it), and what the writer and
-  Stet did (`writer`, `stet` lines), one JSON object per line under
-  `recordings/` in the app's data folder. A reset keeps it. File ▸ Export
+  against the last snapshot; `draftAt` names it), every edit to the working
+  draft with its time, CodeMirror `userEvent` and changes (`edits` lines, a
+  burst of typing per line; `Editor`'s `onEdit`), what the writer copied or
+  cut anywhere in Stet (`copy` lines), and what the writer and Stet did
+  (`writer`, `stet` lines), one JSON object per line under `recordings/` in
+  the app's data folder, each carrying `h`, a SHA-256 over the line and the
+  `h` before it (`RECORDING_FORMAT` 2; format 1 recordings still replay,
+  and new lines chain on from them). A reset keeps it. File ▸ Export
   Session… writes it out as `<name>.stet-session.jsonl` with the session
-  and brief as they stand on the last line. It exists to replay real
-  sessions against changed prompts; nothing is sent anywhere.
+  and brief as they stand on the last line (outside the chain). It exists
+  to replay real sessions against changed prompts, and as a provenance log:
+  File ▸ Replay Session… (or Replay… under the checkbox; `ReplayPage.tsx`
+  over `lib/replay.ts`) plays the draft back keystroke by keystroke, each
+  character marked by where it came from, and checks each paste against
+  the session: the writer's own text (the draft, an earlier draft, text
+  deleted earlier, or a copy from the draft) first, then every model output
+  before it, else it matched nothing. It also opens an exported session
+  file. The page and `docs/provenance.md` say what it cannot show: the
+  writer's computer writes the log, so it is evidence, not proof, and it
+  covers only what happened in Stet. Nothing is sent anywhere.
   Its House guide holds an optional guide (`HouseGuide`: a file the writer
   picked, re-read from its path before each run on desktop; `readGuide`).
   Per-note replies use `Thread.tsx`. Every reply box is its `Composer`:

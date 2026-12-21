@@ -81,7 +81,7 @@ describe('createRecorder', () => {
     const first = [...fs.data.entries()].find(([p]) => p.includes('why-'))!
     expect(first[0]).toBe(`/data/recordings/${recordingName('/home/j/why.md')}`)
     const [header, draft, call] = lines(first[1])
-    expect(header).toMatchObject({ type: 'header', format: 1, file: '/home/j/why.md', app: '0.9.0' })
+    expect(header).toMatchObject({ type: 'header', format: 2, file: '/home/j/why.md', app: '0.9.0' })
     expect(draft).toMatchObject({ type: 'draft', draft: 1, text: 'First draft, longer.' })
     expect(call).toMatchObject({ type: 'call', kind: 'impression', draftAt: draft!.id, pass: 'p1', response: { score: 3 } })
     expect(lines(await rec.read())).toHaveLength(1) // other.md has only its header

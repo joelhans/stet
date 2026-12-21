@@ -55,7 +55,7 @@ import {
   recordingClient,
   recordingRunner,
 } from '@stet/ai'
-import { createRecorder, isRecording, moveRecording, setRecording, type Recorder } from './lib/recorder.js'
+import { copied, createRecorder, isRecording, moveRecording, setRecording, type Recorder } from './lib/recorder.js'
 import { Editor } from './lib/Editor.js'
 import { LineReader, places, Reader, type Place } from './lib/Reader.js'
 import { BriefLetter } from './lib/BriefLetter.js'
@@ -65,6 +65,7 @@ import { CARD_DEFAULT, loadCardWidth, loadDraftWidth, loadMarginOpen, saveCardWi
 import { CLOSE_LANDS_MS, type NoteContext } from './lib/NoteCard.js'
 import { ModelNotice } from './lib/ModelNotice.js'
 import { SettingsPage } from './lib/SettingsPage.js'
+import { ReplayPage } from './lib/ReplayPage.js'
 import { Welcome } from './lib/Welcome.js'
 import { WriteChorus } from './lib/WriteChorus.js'
 import { isSample, SAMPLE_BRIEF, SAMPLE_NAME, SAMPLE_TEXT, samplePath } from './lib/sample.js'
@@ -245,6 +246,8 @@ export function App() {
 
   const [settings, setSettings] = useState<Settings | null>(null)
   const [showSettings, setShowSettings] = useState(false)
+  /** File ▸ Replay Session…: the open file's recording played back, or a session file someone exported. */
+  const [showReplay, setShowReplay] = useState(false)
   /** The first-run screen: on a first launch only (nothing opened before, never closed). */
   const [showWelcome, setShowWelcome] = useState(false)
   /** Another draft is about to replace one with unsaved edits: the writer saves, drops them, or stays. */
@@ -286,6 +289,22 @@ export function App() {
     mirror: (line) => sync.current?.record(line),
   })
   const rec = recorder.current
+  const replaySource = useMemo(() => (recording ? { name: fileName, read: () => rec.read() } : null), [recording, fileName, rec])
+  // What the writer copies or cuts in Stet goes into the recording too, so a replay can say where a paste came from.
+  // Capturing, so a cut is read before it takes the text away.
+  useEffect(() => {
+    const onCopy = (e: Event) => {
+      if (!rec.on) return
+      const c = copied(e.target, view.current)
+      rec.copy(c.from, c.text)
+    }
+    document.addEventListener('copy', onCopy, true)
+    document.addEventListener('cut', onCopy, true)
+    return () => {
+      document.removeEventListener('copy', onCopy, true)
+      document.removeEventListener('cut', onCopy, true)
+    }
+  }, [rec])
 
   /** A client exists only when a provider is fully configured. Everything AI hangs off this. */
   const client = useMemo<ModelClient | null>(() => {
@@ -2407,6 +2426,7 @@ export function App() {
     welcome: () => setShowWelcome(true),
     checkForUpdate: () => void checkForUpdateNow(),
     exportSession: () => void exportSession(),
+    replay: () => setShowReplay(true),
   }
   useEffect(() => {
     void platform.menu?.install(() => menuActions.current)
@@ -2681,6 +2701,7 @@ export function App() {
                 touchPoint()
                 checkMoved()
               }}
+              onEdit={(tr, disk) => rec.edit(tr, disk)}
               onPrBase={onPrBase}
               onWords={(all, selected) => setWords((w) => (w.all === all && w.selected === selected ? w : { all, selected }))}
               onNotesChange={setNotesState}
@@ -2817,10 +2838,21 @@ export function App() {
           fileName={fileHandle.current === null ? null : fileName}
           recording={platform.files ? recording : null}
           onRecording={(on) => void setRecordingFor(on)}
+          onReplay={() => {
+            setShowSettings(false)
+            setShowReplay(true)
+          }}
           onResetFile={() => {
             startOver(true)
             setShowSettings(false)
           }}
+        />
+      )}
+      {showReplay && (
+        <ReplayPage
+          current={replaySource}
+          openSession={() => platform.openSession()}
+          onClose={() => setShowReplay(false)}
         />
       )}
       {leaving && (
