@@ -66,6 +66,7 @@ import { CLOSE_LANDS_MS, type NoteContext } from './lib/NoteCard.js'
 import { ModelNotice } from './lib/ModelNotice.js'
 import { SettingsPage } from './lib/SettingsPage.js'
 import { Welcome } from './lib/Welcome.js'
+import { WriteChorus } from './lib/WriteChorus.js'
 import { isSample, SAMPLE_BRIEF, SAMPLE_NAME, SAMPLE_TEXT, samplePath } from './lib/sample.js'
 import { startCritiqueLoop, type CritiqueLoop, type CritiqueStatus } from './lib/critique.js'
 import { draftFontFamily, lineWidthCh, loadSettings, readGuide, saveSettings, type Settings } from './lib/settings.js'
@@ -253,6 +254,13 @@ export function App() {
   const [briefOpen, setBriefOpen] = useState(false)
   /** The Shape card is out (it shows only at Shape), and which face it shows: the letter, or the point the pass is on. */
   const [cardOpen, setCardOpen] = useState(false)
+  const [awake, setAwake] = useState(false)
+  useEffect(() => setAwake(false), [cardOpen, editorKey, drafting.draft])
+  function toggleChorus() {
+    if (cardOpen || showWelcome || showSettings || showOpenPr || showCommit || leaving) return
+    if (awake) view.current?.focus()
+    setAwake(!awake)
+  }
   const [cardFace, setCardFace] = useState<CardFace>('letter')
   const planning = cardFace === 'talk' || cardFace === 'plan'
   const place: Place = !cardOpen ? 'Write' : briefOpen || depth === 'shape' ? 'Shape' : 'Line'
@@ -1983,7 +1991,7 @@ export function App() {
     await saveBrief(latest.current.file, next)
   }
 
-  async function discuss(key: string, note: Note, text: string) {
+  async function discuss(key: string, note: Note | null, text: string) {
     const c = latest.current.client
     if (!c) return
     discussAbort.current?.abort()
@@ -2001,13 +2009,14 @@ export function App() {
         doc,
         brief: latest.current.hasBrief ? latest.current.brief : null,
         note,
+        rewrite: rewriteOf(key),
         impression: latest.current.passes.find((p) => p.id === latest.current.activePass)?.impression ?? null,
         canLookUp: canLookUp(),
         signal: controller.signal,
       })
       if (controller.signal.aborted) return
       // The reader called the note settled: close it, as a met revisit does. Only an open note; one the writer closed stays as they left it.
-      const current = reply.resolved ? view.current?.state.field(notesField).notes.find((n) => n.id === note.id) : undefined
+      const current = note && reply.resolved ? view.current?.state.field(notesField).notes.find((n) => n.id === note.id) : undefined
       if (current?.status === 'open') setNoteStatusTo(current, 'resolved', 'stet')
       else delete reply.resolved
       const thread = [...sent, reply]
@@ -2145,6 +2154,7 @@ export function App() {
     settings: () => setShowSettings(true),
     find: findInDraft,
     brief: () => toggleBrief(),
+    chorus: toggleChorus,
     card: toggleCard,
     margin: toggleMargin,
     pane: togglePane,
@@ -2200,11 +2210,28 @@ export function App() {
   const active = place === 'Line' ? lineOwner?.reader : briefOpen ? undefined : workingPoint?.reader
   const reader = settings && { busy, active, quartet: settings.quartet, reading: status === 'thinking', error: status === 'error' ? statusError : null, waitingForDraft, onReread: rereadNow }
   return (
-    <div className="canvas grid h-full grid-rows-[auto_minmax(0,1fr)_auto]" data-place={place}>
+    <div className="canvas grid h-full grid-rows-[auto_minmax(0,1fr)_auto]" data-place={place} data-awake={awake}>
+      {settings && place === 'Write' && (
+        <Activity mode={showWelcome || showSettings || showOpenPr || showCommit || leaving ? 'hidden' : 'visible'}>
+          <WriteChorus
+            key={`${editorKey}:${drafting.draft}`}
+            awake={awake}
+            onToggle={toggleChorus}
+            quartet={settings.quartet}
+            messages={discussions[TALK_KEY] ?? []}
+            busy={discussBusy === TALK_KEY}
+            researching={researchKey === TALK_KEY}
+            onStopLookup={noteCtx.onStopLookup}
+            canSend={client !== null}
+            error={discussErrors[TALK_KEY] || null}
+            onSend={(text) => void discuss(TALK_KEY, null, text)}
+          />
+        </Activity>
+      )}
       {platform.setDockIcon && settings && <DockIcon reader={settings.quartet.find(r => r.name === settings.dockReader)} />}
       <header className="flex items-center justify-between px-[3vw] pt-5 pb-3">
         <button popoverTarget="file-actions" className="quiet-action" aria-label={`File and settings${unreadLogin ? ', login notice' : ''}${updateState?.kind === 'ready' ? ', update ready' : ''}`} title={`${fileName}${dirty ? ' · Unsaved' : ''}`}>
-          <Wordmark reading={busy} asleep={place === 'Write'} />
+          <Wordmark reading={busy && (place !== 'Write' || awake)} asleep={place === 'Write' && !awake} />
           {dirty && <span className="size-1.5 self-start rounded-full bg-accent" aria-label="Unsaved" />}
           {unreadLogin && <AlertCircle className="text-caution" size={16} aria-hidden />}
           {updateState?.kind === 'ready' && <CircleArrowUp className="text-done" size={16} aria-hidden />}

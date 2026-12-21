@@ -95,6 +95,7 @@ export function tauriMenu(): AppMenu {
     const view = await Submenu.new({
       text: 'View',
       items: [
+        item('Ask Stet in Write', 'CmdOrCtrl+Shift+K', (a) => a.chorus()),
         item('Brief', 'CmdOrCtrl+Shift+B', (a) => a.brief()),
         item('Reader Card', 'CmdOrCtrl+Shift+L', (a) => a.card()),
         item('Notes in Margin', 'CmdOrCtrl+Shift+M', (a) => a.margin()),

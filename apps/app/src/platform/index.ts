@@ -96,6 +96,7 @@ export interface MenuActions {
   settings(): void
   find(): void
   brief(): void
+  chorus(): void
   card(): void
   margin(): void
   pane(): void
