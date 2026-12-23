@@ -3,21 +3,25 @@
   --speed: 360ms;
   --ease: cubic-bezier(0.2, 0.85, 0.24, 1);
 }
-.canvas[data-place="Write"] > main {
+.canvas[data-place="Write"] .draft-row {
   transition: margin-right var(--speed) var(--ease);
 }
-.canvas[data-place="Write"][data-awake="true"] > main {
+.canvas[data-place="Write"][data-awake="true"] .draft-row {
   margin-right: calc(var(--room) + 5vw);
 }
 #wake {
   position: absolute;
+  grid-row: 2;
   right: 3vw;
-  top: 74px;
+  top: 0;
   width: var(--room);
-  bottom: 55px;
+  bottom: 0;
   pointer-events: none;
   z-index: 6;
   font-size: 14px;
+}
+#wake:not(:first-child) {
+  top: 12px;
 }
 #wake .wake-button {
   position: absolute;
@@ -140,7 +144,7 @@
   background: var(--color-accent-soft);
 }
 @media (max-width: 1100px) {
-  .canvas[data-place="Write"][data-awake="false"] main {
+  .canvas[data-place="Write"][data-awake="false"] .draft-row {
     margin-top: 76px;
   }
 }
@@ -150,21 +154,19 @@
   }
   #wake {
     right: 4.5vw;
-    top: 64px;
-    bottom: 8px;
   }
   #wake[data-mode="open"] {
     background: var(--color-bg);
-    box-shadow: 0 5vw 0 5vw var(--color-bg);
+    box-shadow: 5vw 0 var(--color-bg), -5vw 0 var(--color-bg);
     pointer-events: auto;
   }
-  .canvas[data-place="Write"][data-awake="true"] > main {
+  .canvas[data-place="Write"][data-awake="true"] .draft-row {
     margin-right: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   #wake *,
-  .canvas[data-place="Write"] > main {
+  .canvas[data-place="Write"] .draft-row {
     transition: none !important;
     animation: none !important;
   }

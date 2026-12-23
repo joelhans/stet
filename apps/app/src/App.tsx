@@ -2211,23 +2211,6 @@ export function App() {
   const reader = settings && { busy, active, quartet: settings.quartet, reading: status === 'thinking', error: status === 'error' ? statusError : null, waitingForDraft, onReread: rereadNow }
   return (
     <div className="canvas grid h-full grid-rows-[auto_minmax(0,1fr)_auto]" data-place={place} data-awake={awake}>
-      {settings && place === 'Write' && (
-        <Activity mode={showWelcome || showSettings || showOpenPr || showCommit || leaving ? 'hidden' : 'visible'}>
-          <WriteChorus
-            key={`${editorKey}:${drafting.draft}`}
-            awake={awake}
-            onToggle={toggleChorus}
-            quartet={settings.quartet}
-            messages={discussions[TALK_KEY] ?? []}
-            busy={discussBusy === TALK_KEY}
-            researching={researchKey === TALK_KEY}
-            onStopLookup={noteCtx.onStopLookup}
-            canSend={client !== null}
-            error={discussErrors[TALK_KEY] || null}
-            onSend={(text) => void discuss(TALK_KEY, null, text)}
-          />
-        </Activity>
-      )}
       {platform.setDockIcon && settings && <DockIcon reader={settings.quartet.find(r => r.name === settings.dockReader)} />}
       <header className="flex items-center justify-between px-[3vw] pt-5 pb-3">
         <button popoverTarget="file-actions" className="quiet-action" aria-label={`File and settings${unreadLogin ? ', login notice' : ''}${updateState?.kind === 'ready' ? ', update ready' : ''}`} title={`${fileName}${dirty ? ' · Unsaved' : ''}`}>
@@ -2325,7 +2308,7 @@ export function App() {
       </footer>
 
       <main className="row-start-2 grid min-h-0">
-        <div className="grid min-h-0 grid-rows-[auto_1fr]">
+        <div className="relative grid min-h-0 grid-rows-[auto_1fr]">
           {(prNewer !== null || prMerged !== null || onDisk !== null) && (
             <div>
               {prNewer !== null && (
@@ -2384,8 +2367,25 @@ export function App() {
               )}
             </div>
           )}
-          {/* Always the second row: with no bar above it, it would land in the auto row and shrink to a short draft's height. */}
-          <div className="relative row-start-2 flex min-h-0" ref={mainBox}>
+          {/* The chorus and draft share the second row, below any file notices. */}
+          {settings && place === 'Write' && (
+            <Activity mode={showWelcome || showSettings || showOpenPr || showCommit || leaving ? 'hidden' : 'visible'}>
+              <WriteChorus
+                key={`${editorKey}:${drafting.draft}`}
+                awake={awake}
+                onToggle={toggleChorus}
+                quartet={settings.quartet}
+                messages={discussions[TALK_KEY] ?? []}
+                busy={discussBusy === TALK_KEY}
+                researching={researchKey === TALK_KEY}
+                onStopLookup={noteCtx.onStopLookup}
+                canSend={client !== null}
+                error={discussErrors[TALK_KEY] || null}
+                onSend={(text) => void discuss(TALK_KEY, null, text)}
+              />
+            </Activity>
+          )}
+          <div className="draft-row relative row-start-2 flex min-h-0" ref={mainBox}>
           {shownDraft && drafting.pane.open && (paneNarrow ? (
             <>
               <button
